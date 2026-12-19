@@ -1,0 +1,79 @@
+'use strict';
+try{document.documentElement.dataset.theme=localStorage.getItem('tk.theme')||'light'}catch{}
+let offlineMessage='正在准备离线资源';
+function setReadiness(message){
+ offlineMessage=message;
+ document.querySelectorAll('.offlineStatus').forEach(n=>n.textContent=message)
+}
+if('serviceWorker' in navigator){
+ navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready)
+ .then(()=>setReadiness('已可离线使用')).catch(()=>setReadiness('请联网重新打开以启用离线练习'));
+ setTimeout(()=>{if(offlineMessage.startsWith('正在'))setReadiness('离线资源尚未就绪，请联网刷新')},30000)
+}else setReadiness('当前浏览器不支持离线打开');
+
+function readiness(){
+ return '<span class="deviceState">'+ic('Smartphone',16)+'<span class="offlineStatus" role="status">'+esc(offlineMessage)+'</span></span>'
+}
+function welcome(){
+ main.innerHTML='<section class="banner onboard"><div class="billboard">'+readiness()+
+ '<h1>开始你的练习</h1><p>选择本机的 JSON 题库。<br>题目和记录仅存于此浏览器。</p><div class="importOps">'+
+ button('upload','导入题库','Import','importMain')+button('restore','恢复备份','History','importOld')+
+ '</div></div><img class="machine" alt="" src="./scope.svg"></section>'+
+ '<section class="card firstSteps"><div class="section-head"><h2>在手机上刷题</h2>'+button('settings','使用帮助','CircleHelp','link small')+'</div>'+
+ '<div class="stepGrid">'+[
+  ['Smartphone','添加到主屏幕','iPhone 用 Safari 的分享菜单，安卓用浏览器菜单。建议先从桌面图标打开，再导入题库。'],
+  ['BookOpenCheck','只需导入一次','按试卷、题型或错题练习。看到“已可离线使用”后，断网也能打开。'],
+  ['Download','定期备份进度','换设备或清理浏览器前，在设置中导出备份，保留题库、错题和答卷。']
+ ].map(([i,title,body])=>'<div class="step"><h3>'+ic(i,21)+esc(title)+'</h3><p>'+esc(body)+'</p></div>').join('')+'</div></section>';
+}
+function settings(){
+ modal('设置与备份','<div class="settings">'+readiness()+
+ '<h3>题库与答题记录</h3><p>仅保存在当前设备的这个浏览器中。换设备、换浏览器或清除网站数据前，请先导出备份。请勿使用无痕窗口保存进度。</p>'+
+ '<div class="actions saveOps">'+button('backup','导出备份','Download','primary',banks.length||sessions.length?'':'disabled')+button('restore','恢复备份','History','outline')+'</div>'+
+ '<h3>添加到手机桌面</h3><p>iPhone 用 Safari 打开，点分享，再选“添加到主屏幕”。安卓可在浏览器菜单里选择“安装应用”或“添加到主屏幕”。请从桌面图标打开后再导入。</p>'+
+ '<h3>离线练习</h3><p>首次请联网打开，等上方提示“已可离线使用”。浏览器可能在空间不足时清理数据，请保留题库文件和最近的备份。</p>'+
+ button('format','查看题库格式','FileText','link small')+'</div>')
+}
+function bankFormat(){
+ modal('导入题库','<p>选择手机题库文件（.json）。完整备份可通过“恢复备份”导入。</p><p>也可按以下结构制作题库。</p><pre class="example">'+esc(JSON.stringify({
+  format:'tk.bank',version:1,name:'练习',questions:[{number:1,scope:'第一组',qtype:'单选题',content:'示例题干',options:['选项一','选项二'],correct_answer:'A',explanation:'示例解析'}]
+ },null,2))+'</pre><p>多选答案写 AC。填空用 ____ 标记，多个空用 | 分隔，同义答案用 ~ 分隔。允许换序时在 description 中写“顺序不限”。</p>')
+}
+function chooseFile(restore=false){
+ const input=document.getElementById('openFile');
+ input.value='';
+ input.onchange=()=>importFile(input.files[0],restore);
+ input.click()
+}
+async function importFile(file,restore=false){
+ if(!file)return;
+ try{
+  if(file.size>64*1024*1024)throw Error('文件过大，请选择小于 64 MB 的文件。');
+  let data;
+  try{data=JSON.parse((await file.text()).replace(/^\uFEFF/,''))}catch{throw Error('文件无法读取，请选择 JSON 格式的题库或备份。')}
+  let msg;
+  if(data?.format==='tk.backup'||restore){
+   const clean=libraryStore.validateBackup(data);
+   if(pop.open)pop.close();
+   const info='备份中有 '+clean.banks.length+' 个题库和 '+clean.sessions.length+' 条练习记录。恢复会替换当前浏览器中的全部题库和进度。';
+   if(!await ask('恢复备份',info,'确认恢复',null,true))return;
+   await libraryStore.restore(clean);selection=[];localStorage.removeItem('tk.bank');msg='已恢复备份和练习记录';
+  }else{
+   const result=await libraryStore.install(data);
+   selection=[result.id];localStorage.setItem('tk.bank',result.id);
+   msg=result.duplicate?'题库已存在，保留原有进度':'已导入 '+result.count+' 道题';
+  }
+  if(pop.open)pop.close();
+  await refresh();setDefaults();history.replaceState({},'','./');home();tell(msg)
+ }catch(e){modal('未能导入','<p>'+esc(e instanceof TypeError?'文件内容不完整，请检查文件。':e.message)+'</p>'+button('close','知道了',null,'primary'))}
+}
+async function downloadBackup(){
+ if(screen==='quiz'&&!isStudy()&&(saveDirty||run?.id)){await syncSave();if(saveDirty)return}
+ const data=await libraryStore.backup();
+ const a=document.createElement('a');
+ const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+ a.href=url;a.download='题库备份_'+new Date().toISOString().replace(/\D/g,'').slice(0,14)+'.json';
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ tell('备份包含题库和作答记录，请妥善保存')
+}
+

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; img-src 'self' data:; connect-src 'none'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="题库练习">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2459db">
+<title>题库练习</title>
+<link rel="icon" type="image/svg+xml" href="./mark.svg">
+<link rel="stylesheet" href="./study.css">
+<script src="./mobile.js"></script>
+<script defer src="./grading.js"></script>
+<script defer src="./offline.js"></script>
+<script defer src="./icons.js"></script>
+<script defer src="./study.js"></script>
+<script defer src="./practice.js"></script>
+<script defer src="./library.js"></script>
+</head>
+<body>
+<input id="openFile" type="file" accept=".json,application/json" hidden>
+<header id="top"></header>
+<main id="main" tabindex="-1"><div class="empty">正在读取本机题库…</div></main>
+<dialog id="pop" aria-labelledby="popTitle"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<noscript>请启用浏览器 JavaScript 后打开练习。</noscript>
+</body>
+</html>
