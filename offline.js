@@ -1,4 +1,6 @@
 'use strict';
+// Blanks inside math delimiters belong to the formula, not the response fields.
+const mathTokens=()=>/\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]|\$\$([\s\S]+?)\$\$|\$([^\n$]+?)\$/g;
 const libraryStore=(()=>{
  const fresh=()=>({next:2,groups:[{id:1,name:'默认分组'}],banks:[],questions:[],results:[],sessions:[]});
  let dbPromise;
@@ -33,25 +35,73 @@ const libraryStore=(()=>{
  function str(s='',max=80000){need(typeof s==='string'&&s.length<=max);return s}
  function label(s){const v=str(s,256).trim();need(v);return v}
  function list(a,max=200000){need(Array.isArray(a)&&a.length<=max);return a}
+ function pictures(items,where){
+  if(items===undefined)return [];
+  need(Array.isArray(items),where+'应为图片数组。');
+  for(const [i,url] of items.entries()){
+   const label=where+'第 '+(i+1)+' 张图';
+   need(typeof url==='string'&&url.length<=8000000,label+'应为不超过 8000000 个字符的图片字符串。');
+   need(/^(?:data:image\/png;base64,iVBORw0KGgo|data:image\/jpeg;base64,\/9j\/)[A-Za-z0-9+/]*={0,2}$/.test(url),
+    label+'必须是内嵌的 PNG 或 JPEG，请检查图片编码。')
+  }
+  return items
+ }
+ // Check the actual bytes before opening a write transaction, including when restoring a backup.
+ async function checkPictures(qs){
+  const seen=new Set();
+  for(const q of qs){
+   const groups=[['题干',q.figure?[q.figure]:q.figures],['解析',q.explanation_figures]];
+   (q.option_figures||[]).forEach((items,i)=>groups.push(['选项 '+String.fromCharCode(65+i),items]));
+   for(const [name,items] of groups){
+    if(!items)continue;
+    for(const [i,url] of items.entries()){
+     if(seen.has(url))continue;
+     const image=new Image();
+     try{
+      await new Promise((ok,fail)=>{image.onload=ok;image.onerror=fail;image.src=url});
+      seen.add(url)
+     }catch{
+      throw Error('第 '+q.number+' 题的'+name+'第 '+(i+1)+' 张图无法显示，请重新提取原图。')
+     }finally{image.removeAttribute('src')}
+    }
+   }
+  }
+ }
  function question(q){
   const {number,qtype,content,correct_answer,score=0}=q;
   need(['单选题','多选题','填空题','简答题','判断题'].includes(qtype),'不支持此题型。');
   need(str(content).trim()&&str(correct_answer).trim()&&Number.isFinite(score)&&score>=0);
   let options=list(q.options||[],15).map(v=>str(v));
   if(qtype==='判断题'&&!options.length)options=['正确','错误'];
-  if(!['填空题','简答题'].includes(qtype))need(options.filter(Boolean).length>=2,'选项不完整。');
+  const at='第 '+num(number)+' 题的';
+  const figures=pictures(q.figures,at+'题干图');
+  const explanation_figures=pictures(q.explanation_figures,at+'解析图');
+  const slotsByOption=q.option_figures===undefined?[]:q.option_figures;
+  need(Array.isArray(slotsByOption)&&(!slotsByOption.length||slotsByOption.length===options.length),
+   at+' option_figures 必须与 options 逐项对应，无图的选项请保留 []。');
+  const option_figures=slotsByOption.map((items,i)=>pictures(items,at+'选项 '+String.fromCharCode(i+65)+' 的图'));
+  if(!['填空题','简答题'].includes(qtype)){
+   const filled=options.filter((v,i)=>v.trim()||option_figures[i]?.length);
+   need(filled.length>=2&&(!option_figures.length||filled.length===options.length),at+'选项不完整，纯图片选项需提供对应图片。')
+  }
   const blank_count=qtype==='填空题'?splitAnswers(correct_answer).length:0;
-  const slots=(content.match(/_{2,}|＿{2,}|[（(][\s　_＿]*[）)]/g)||[]).length;
+  const slots=qtype==='填空题'?(content.replace(mathTokens(),' ').match(/_{2,}|＿{2,}|[（(][\s　_＿]*[）)]/g)||[]).length:0;
   if(qtype==='填空题')need(blank_count&&blank_count<=80&&(!slots||slots===blank_count),'请检查填空题的空数。');
-  const figure=str(q.figure||'',8000000);
-  need(!figure||/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(figure),'题图必须是内嵌的 PNG。');
-  return {number:num(number),qtype,score,scope:str(q.scope,256),tags:str(q.tags),description:str(q.description),content,correct_answer,
-   explanation:str(q.explanation),options,figure,blank_count,is_multi:qtype==='多选题'}
+  need(!q.figure||!figures.length,at+'题干图请统一放入 figures，不要同时填写 figure。');
+  // Preserve the exact legacy shape for duplicate detection, including re-imports using figures:[...].
+  const figure=q.figure?pictures([q.figure],at+'题干图')[0]:figures.length===1?figures[0]:'';
+  const item={number,qtype,score,scope:str(q.scope,256),tags:str(q.tags),description:str(q.description),content,correct_answer,
+   explanation:str(q.explanation),options,figure,blank_count,is_multi:qtype==='多选题'};
+  if(figures.length>1)item.figures=figures;
+  if(option_figures.some(items=>items.length))item.option_figures=option_figures;
+  if(explanation_figures.length)item.explanation_figures=explanation_figures;
+  return item
  }
- function install(data){
+ async function install(data){
   need(data?.format==='tk.bank'&&data.version===1,'请选择 .json 手机题库或备份文件。');
   const name=label(data.name),qs=list(data.questions,10000).map(question);
   need(qs.length&&new Set(qs.map(q=>q.number)).size===qs.length,'题库为空或存在重复题号。');
+  await checkPictures(qs);
   return transact(true,s=>{
    const material=JSON.stringify(qs);
    for(const bank of s.banks){
@@ -185,7 +235,7 @@ const libraryStore=(()=>{
   api:(path,method='GET',data)=>transact(method!=='GET',s=>route(s,path,method,data)),
   summary:()=>transact(false,s=>['groups','overview','sessions'].map(path=>route(s,path,'GET'))),
   backup:()=>transact(false,state=>({format:'tk.backup',version:1,created:new Date().toISOString(),state})),
-  restore:state=>transact(true,s=>Object.assign(s,state)),validateBackup,install
+  restore:async state=>{await checkPictures(state.questions);return transact(true,s=>Object.assign(s,state))},validateBackup,install
  }
 })();
 const api=libraryStore.api;

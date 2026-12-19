@@ -3,10 +3,10 @@ let recent=[],wrongs=[],historyFilter='all',searchSeq=0;
 const markName=(x)=>esc([x.scope,(x.description||'').split(' · ')[0]||'第 '+x.number+' 题',x.qtype].filter(Boolean).join('　'));
 const titleBlock=(heading,aux='')=>`<div class="pagehead"><h1>${esc(heading)}</h1><span class="grow"></span>${aux}</div>`;
 function solution(q,r){
- return `<div class="sol">${figure(q)}${(q.options||[]).filter(Boolean).map(s=>'<p>'+esc(s)+'</p>').join('')}${r?'<div class="student">你的答案　'+esc(r.userAns?.split('|||').join('、')||'未作答')+'</div>':''}${analysisHTML(q,r)}</div>`
+ return `<div class="sol">${figure(q)}${reviewOptions(q)}${r?'<div class="student">你的答案　'+richText(r.userAns?.split('|||').join('、')||'未作答')+'</div>':''}${analysisHTML(q,r)}</div>`
 }
 function entry(q,r,buttons='',prefix=''){
- return `<details class="entry"><summary><div><small>${prefix}${markName(q)}</small><div class="stemsm">${esc(q.content)}</div></div>${ic('ChevronDown',17)}</summary>${solution(q,r)}${buttons?'<div class="entryops">'+buttons+'</div>':''}</details>`
+ return `<details class="entry"><summary><div><small>${prefix}${markName(q)}</small><div class="stemsm">${richText(q.content)}</div></div>${ic('ChevronDown',17)}</summary>${solution(q,r)}${buttons?'<div class="entryops">'+buttons+'</div>':''}</details>`
 }
 function fieldSearch(id,placeholder){return `<label class="search">${ic('Search')}<input type="search" id="${id}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"></label>`}
 const contains=(q,t)=>[q.content,q.scope,q.tags,meta(q),q.qtype,...(q.options||[])].join(' ').toLowerCase().includes(t.toLowerCase());

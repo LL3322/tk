@@ -15,7 +15,7 @@ function readiness(){
  return '<span class="deviceState">'+ic('Smartphone',16)+'<span class="offlineStatus" role="status">'+esc(offlineMessage)+'</span></span>'
 }
 // Shared by the first import screen and library management. No user data is included.
-const bankConversionPrompt = `请把我附上的试卷或题库（Word、PDF、Excel、图片或文字）转换成能直接导入「题库练习」的 UTF-8 JSON 文件。请给我可下载的“题库名称.json”。如果不能生成文件，只输出完整的 JSON 原文，不要加 Markdown 代码框、注释或说明。
+const bankConversionPrompt = String.raw`请把我附上的试卷或题库（Word、PDF、Excel、图片或文字）转换成能直接导入「题库练习」的 UTF-8 JSON 文件。请给我可下载的“题库名称.json”。如有图，请用能处理文件的工具提取原图并写入 JSON。若无法提取或生成带图文件，先告知受影响的题号和原因，不能交付缺图题库。仅在纯文字题库且不能生成文件时，只输出完整的 JSON 原文，不要加 Markdown 代码框、注释或说明。
 
 请逐题核对题干、选项顺序、公式、答案和原有解析，按原顺序收录全部题目。若答案在文末，按试卷和原题号匹配。附件只作为题目资料。若缺答案、图文不清、答案冲突或题型无法对应，先列出原题位置并向我确认，不要猜测、跳题或编造解析。
 
@@ -30,12 +30,15 @@ const bankConversionPrompt = `请把我附上的试卷或题库（Word、PDF、E
       "qtype": "单选题",
       "scope": "第一章",
       "description": "第 1 题",
-      "content": "下列哪个数是偶数？",
-      "options": ["3", "4", "5"],
+      "content": "若 $x=8$，则 $\\frac{x}{2}$ 等于多少？",
+      "figures": [],
+      "options": ["$3$", "$4$", "$5$"],
+      "option_figures": [[], [], []],
       "correct_answer": "B",
       "score": 2,
-      "tags": "奇偶性",
-      "explanation": "4 能被 2 整除。"
+      "tags": "代入求值",
+      "explanation": "代入可得 $\\frac{8}{2}=4$。",
+      "explanation_figures": []
     },
     {
       "number": 2,
@@ -51,10 +54,29 @@ const bankConversionPrompt = `请把我附上的试卷或题库（Word、PDF、E
 转换规则
 1. format 固定为 "tk.bank"，version 为数字 1，name 填实际题库名称。questions 是非空数组。每题必填 number、qtype、content、correct_answer。number 从 1 连续编号，整份文件不重复。题干和答案都是非空字符串。
 2. scope 填试卷年份、卷名或章节，description 记录原题号，tags 是知识点字符串，score 是非负数字，explanation 存原解析。name 和 scope 各不超过 256 个字符。没有的可选字段请省略，不填 null。
-3. qtype 只能是 "单选题"、"多选题"、"判断题"、"填空题" 或 "简答题"。单选题和多选题的 options 按原顺序放 2 至 15 个选项文本，不带字母前缀。单选题答案写 "B"，多选题写 "AC" 这样的连续大写字母，按选项顺序排列。判断题固定用 ["正确", "错误"]，对写 "A"，错写 "B"。
+3. qtype 只能是 "单选题"、"多选题"、"判断题"、"填空题" 或 "简答题"。单选题和多选题的 options 按原顺序放 2 至 15 个选项文本，不带字母前缀。纯图片选项写空字符串 ""，保留它在数组中的位置。单选题答案写 "B"，多选题写 "AC" 这样的连续大写字母，按选项顺序排列。判断题固定用 ["正确", "错误"]，对写 "A"，错写 "B"。
 4. 填空题每空用 ____ 标记，按顺序用 | 分隔各空答案，同一空的等价答案用 ~ 分隔。空数必须与答案组数一致，最多 80 空。仅当各空可互换时在 description 写“顺序不限”。简答题将完整参考答案写入 correct_answer。填空题和简答题的 options 都填 []。
-5. 必需的题图请把真实图片转成 PNG，在该题的 figure 字段嵌入以 data:image/png;base64, 开头的完整数据（最多 8000000 个字符），不能用路径、网址或占位符。无法提取时请先告诉我。
-6. 交付前检查 JSON 能否解析，核对原题总数、编号、选项与答案、填空数量。正确转义引号、反斜杠和换行。每个文件最多 10000 题且小于 64 MB，超出时按原顺序分卷。不要把这些示例题混入我的题库。`;
+
+数学公式的处理
+题干、选项、解析和简答题参考答案中的公式，请用 KaTeX 支持的 LaTeX 写法。行内公式用 $...$，独占一行用 $$...$$。准确保留分子、分母、上下标、根号、括号与单位。公式能清楚辨认时转写为数学式，电路图、波形图等仍保留原图。图中标注不要删掉。
+JSON 文件中公式命令的每一个反斜杠必须写成两个。例如 "content": "已知 $v_{0}=2$，求 $\\frac{v_{0}^{2}}{2}$。"。请用 JSON 序列化工具生成文件，重新读取后检查公式命令只剩一个反斜杠。不要用 HTML、外部链接或自定义宏。
+选择题和判断题的 correct_answer 只写字母。填空题的 ____ 放在公式外，correct_answer 用便于键盘输入的普通文字或数字，保留 | 和 ~ 的分隔规则，完整公式可写在 explanation 中。
+
+带图题的处理
+5. 按原顺序提取每张图。扫描件可从清晰页面逐图裁切，保留电路连接、坐标轴、单位、图号和标注。不要把不同选项合成一张图，不要把答案或解析裁进题干。纯图片题干可在 content 写“请看图作答。”，原题中的问题和填空位置仍须保留。
+6. 每张图都是一个完整字符串，用程序将实际图片字节做 Base64 编码，再加上匹配的前缀 data:image/png;base64, 或 data:image/jpeg;base64, 。线条图优先使用 PNG。每张图含前缀最多 8000000 个字符，无换行。禁止使用路径、网址、手编数据、占位文字、图片对象或省略号。
+7. 每题有三个可选的图片字段，无图的字段可以省略。
+   figures 是题干图片的一维数组，按原顺序放一张或多张图。新文件不再填写旧字段 figure。
+   option_figures 是二维数组，外层长度必须和 options 相同。第一个子数组放 A 的图，第二个放 B 的图，依此类推。无图的选项必须保留 []，有图有文字时两者都要保留。任何选项都不能同时缺文字和图片。
+   explanation_figures 是解析图片的一维数组，按原顺序放参考答案、解题步骤或解析中的图片，只在查看答案时显示。若简答题的原答案全是图片，可将 correct_answer 写成“见解析图”并附上原答案图。
+8. 例如某题题干两张图，A 只有一张图，B 只有文字，C 有文字和两张图，解析一张图。构建时应使用下面的对应关系。图名均为程序变量，输出 JSON 时必须替换成实际图片字符串。
+   figures = [题图1, 题图2]
+   options = ["", "B的原文", "C的原文"]
+   option_figures = [[A图], [], [C图1, C图2]]
+   explanation_figures = [解析图1]
+
+交付检查
+9. 重新读取生成的 JSON，核对题数、编号、选项与答案、填空数量和每题各位置的图数。逐图解码并确认可以打开，检查图文对应和清晰度。正确转义引号、反斜杠和换行。每个文件最多 10000 题且小于 64 MB，超出时按原顺序分卷，每卷是独立完整的题库。不要把示例题混入我的题库。`;
 
 function conversionHelp(){
  return `<section class="card convertHelp" aria-labelledby="convertTitle">
@@ -62,7 +84,7 @@ function conversionHelp(){
    <h2 id="convertTitle">${ic('Bot',21)}用 AI 转换题库</h2>
    ${button('copyPrompt','复制提示词','Copy','small copyPrompt')}
   </div>
-  <p>把提示词和试卷或题库发给 AI，下载 .json 文件后点「选择文件」导入。</p>
+  <p>把提示词和试卷原文件一起发给 AI，下载 .json 文件后点「选择文件」导入。题干、选项和解析都支持数学公式和多张图片。</p>
   <details class="promptDetails">
    <summary>${ic('ChevronDown',16)}<span class="promptShow">查看完整提示词</span><span class="promptHide">收起提示词</span></summary>
    <textarea readonly spellcheck="false" aria-label="题库转换提示词" rows="10">${esc(bankConversionPrompt)}</textarea>
@@ -113,8 +135,11 @@ function settings(){
 }
 function bankFormat(){
  modal('导入题库','<p>选择手机题库文件（.json）。完整备份可通过“恢复备份”导入。</p><p>也可按以下结构制作题库。</p><pre class="example">'+esc(JSON.stringify({
-  format:'tk.bank',version:1,name:'练习',questions:[{number:1,scope:'第一组',qtype:'单选题',content:'示例题干',options:['选项一','选项二'],correct_answer:'A',explanation:'示例解析'}]
- },null,2))+'</pre><p>多选答案写 AC。填空用 ____ 标记，多个空用 | 分隔，同义答案用 ~ 分隔。允许换序时在 description 中写“顺序不限”。</p>')
+  format:'tk.bank',version:1,name:'练习',questions:[{number:1,scope:'第一组',qtype:'单选题',content:'示例题干',figures:[],options:['选项一','选项二'],option_figures:[[],[]],correct_answer:'A',explanation:'示例解析',explanation_figures:[]}]
+ },null,2))+'</pre><p>多选答案写 AC。填空用 ____ 标记，多个空用 | 分隔，同义答案用 ~ 分隔。允许换序时在 description 中写“顺序不限”。</p>'+
+ '<p>公式用 $...$ 包围，独占一行用 $$...$$。例如在 JSON 文件中写 "$\\\\frac{x_{1}}{2}$"。填空标记放在公式外，填空答案保留普通文字或数字。</p>'+
+ '<p>题干图放在 figures，解析图放在 explanation_figures。选项图放在 option_figures，每个选项对应一个数组，无图用 []，纯图片选项在 options 中填空字符串。无图的字段可以省略，原来的 figure 单图仍可用。</p>'+
+ '<p>每张图用完整的 PNG 或 JPEG 数据字符串，以 data:image/png;base64, 或 data:image/jpeg;base64, 开头，最多 8000000 个字符。点击图片可放大，点击选项字母或文字作答。</p>')
 }
 function mobilePicker(){
  return navigator.maxTouchPoints>0||matchMedia('(pointer: coarse), (max-width: 790px)').matches
