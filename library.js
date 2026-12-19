@@ -67,8 +67,8 @@ async function rename(path,name,heading){
 }
 function manager(){
  screen='manage';header();
- main.innerHTML=titleBlock('题库管理',button('newGroup','新建分组','FolderPlus','outline small')+button('upload','导入题库','Upload','primary small'))+
- `<div class="upload" id="drop"><div>${ic('Files',26)}<div><strong>导入手机题库或完整备份</strong><small>选择或拖入 .json 文件，仅在本机读取</small></div></div><div class="fileActions">${button('pasteBank','粘贴 JSON','ClipboardList','link small')}${button('settings','备份与恢复','Download','link small')}</div></div>
+ main.innerHTML=titleBlock('题库管理',button('newGroup','新建分组','FolderPlus','outline small')+button('upload','选择文件','Folder','primary small'))+
+ `<div class="upload" id="drop"><div>${ic('Files',26)}<div><strong>导入手机题库或完整备份</strong><small>选择或拖入 .json 文件，仅在本机读取</small>${pickerHint()}</div></div><div class="fileActions">${button('pasteBank','粘贴 JSON','ClipboardList','link small')}${button('settings','备份与恢复','Download','link small')}</div></div>
  ${conversionHelp()}
  <div class="section-head"><div class="flex"><input type="checkbox" id="allBanks" aria-label="选择全部题库"> 全选　${banks.length} 个题库</div><div class="actions">${button('moveMany','移动','FolderInput','small link')}${button('delMany','删除','Trash2','small link muted')}</div></div>`+
  groups.map(g=>`<section class="card group"><div class="section-head"><h2>${ic('Folder')}${esc(g.name)}</h2><div class="actions">${g.id===1?'':tool('renameG:'+g.id,'重命名分组','Pencil')+tool('delGroup:'+g.id,'删除分组','Trash2')}</div></div>
@@ -92,6 +92,7 @@ async function deleteBank(ids){
 }
 Object.assign(eventMap,{settings,search,details,copyPrompt,backup:downloadBackup,restore:()=>chooseFile(true),
  pasteBank:()=>pasteJSON(),pasteBackup:()=>pasteJSON(true),
+ pickBank:()=>chooseWithInput(),pickBackup:()=>chooseWithInput(true),
  single:async id=>{const q=loaded.get(+id)||await api('questions/'+id);startQuiz([q],shortTitle(titleOf(q.subject_id))+' · 单题练习','单题')},
  wrongRun:()=>startQuiz(recent,'错题本 · '+recent.length+' 题','错题'),
  removeWrong:async id=>{await api('wrongbook/'+id,'DELETE');await refresh();await wrongBook();tell('已移出错题本')},

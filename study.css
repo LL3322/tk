@@ -348,6 +348,9 @@ nav a{font-size:13px}.filters select{font-size:14px}.recinfo{font-size:14px}.rec
 .pasteHelp .btn,.upload .fileActions .btn{min-height:40px;font-size:14px}
 .onboard .pasteHelp{color:#dceaff;margin-bottom:-7px}
 .onboard .pasteHelp .btn{color:white}
+.pagehead .btn[data-do="upload"] .ico{display:block}
+.pickerHint{display:block;color:var(--sub);font-size:13px;line-height:1.55;margin-top:8px}
+.onboard .pickerHint{color:#e2edff;text-align:center}
 .upload .fileActions{flex-wrap:wrap;gap:4px 16px}
 #pasteForm textarea{display:block;font-size:16px;line-height:1.5;max-height:32vh;overflow-wrap:anywhere;white-space:pre-wrap;background:var(--soft);user-select:text;-webkit-user-select:text}
 #pasteForm small{display:block;color:var(--sub);margin-top:10px}

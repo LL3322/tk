@@ -62,7 +62,7 @@ function conversionHelp(){
    <h2 id="convertTitle">${ic('Bot',21)}用 AI 转换题库</h2>
    ${button('copyPrompt','复制提示词','Copy','small copyPrompt')}
   </div>
-  <p>把提示词和你的试卷或题库一起发给 AI。下载生成的 .json 文件，再点「导入题库」。</p>
+  <p>把提示词和试卷或题库发给 AI，下载 .json 文件后点「选择文件」导入。</p>
   <details class="promptDetails">
    <summary>${ic('ChevronDown',16)}<span class="promptShow">查看完整提示词</span><span class="promptHide">收起提示词</span></summary>
    <textarea readonly spellcheck="false" aria-label="题库转换提示词" rows="10">${esc(bankConversionPrompt)}</textarea>
@@ -93,7 +93,7 @@ async function copyPrompt(){
 function welcome(){
  main.innerHTML='<section class="banner onboard"><div class="billboard">'+readiness()+
  '<h1>开始你的练习</h1><p>选择本机的 JSON 题库。<br>题目和记录仅存于此浏览器。</p><div class="importOps">'+
- button('upload','导入题库','Import','importMain')+button('restore','恢复备份','History','importOld')+
+ button('upload','选择文件','Folder','importMain')+button('restore','恢复备份','History','importOld')+
  '</div>'+pasteLink()+'</div><img class="machine" alt="" src="./scope.svg"></section>'+
  conversionHelp()+
  '<section class="card firstSteps"><div class="section-head"><h2>在手机上刷题</h2>'+button('settings','使用帮助','CircleHelp','link small')+'</div>'+
@@ -116,17 +116,43 @@ function bankFormat(){
   format:'tk.bank',version:1,name:'练习',questions:[{number:1,scope:'第一组',qtype:'单选题',content:'示例题干',options:['选项一','选项二'],correct_answer:'A',explanation:'示例解析'}]
  },null,2))+'</pre><p>多选答案写 AC。填空用 ____ 标记，多个空用 | 分隔，同义答案用 ~ 分隔。允许换序时在 description 中写“顺序不限”。</p>')
 }
-function chooseFile(restore=false){
+function mobilePicker(){
+ return navigator.maxTouchPoints>0||matchMedia('(pointer: coarse), (max-width: 790px)').matches
+}
+function pickerHint(){
+ if(typeof window.showOpenFilePicker==='function'||!/Android/i.test(navigator.userAgent))return '';
+ return '<small class="pickerHint">若弹出菜单，可点「照片和视频」。</small>'
+}
+async function chooseFile(restore=false){
+ if(!mobilePicker()||typeof window.showOpenFilePicker!=='function')return chooseWithInput(restore);
+ // Open the document picker inside the tap handler. Do not restrict Android providers by MIME type.
+ let file;
+ try{
+  const [handle]=await window.showOpenFilePicker({multiple:false,startIn:'downloads'});
+  if(!handle)return;
+  file=await handle.getFile()
+ }catch(e){
+  if(e?.name==='AbortError')return;
+  if(navigator.userActivation?.isActive)return chooseWithInput(restore);
+  // Some browsers consume the tap even when they cannot open the document picker.
+  await closeImportDialog();
+  modal('选择文件','<p>无法直接打开文件管理器，可以改用浏览器的菜单选择 .json 文件。</p><div class="foot">'+
+   button('close','取消',null,'outline')+button(restore?'pickBackup':'pickBank','继续选文件','Folder','primary')+'</div>');
+  return
+ }
+ return importFile(file,restore)
+}
+function chooseWithInput(restore=false){
  const input=document.getElementById('openFile');
  // Some mobile pickers offer only media for a JSON filter. Validate the contents after selection.
- if(navigator.maxTouchPoints>0||matchMedia('(pointer: coarse), (max-width: 790px)').matches)input.removeAttribute('accept');
+ if(mobilePicker())input.removeAttribute('accept');
  else input.accept='.json,application/json';
  input.value='';
  input.onchange=()=>importFile(input.files[0],restore);
  input.click()
 }
 function pasteLink(restore=false){
- return '<div class="pasteHelp">找不到文件？'+button(restore?'pasteBackup':'pasteBank',restore?'粘贴备份':'粘贴 JSON','ClipboardList','small link')+'</div>'
+ return pickerHint()+'<div class="pasteHelp">找不到文件？'+button(restore?'pasteBackup':'pasteBank',restore?'粘贴备份':'粘贴 JSON','ClipboardList','small link')+'</div>'
 }
 // Wait for the old dialog's close event before opening a new confirmation on the same element.
 function closeImportDialog(){
