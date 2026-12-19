@@ -69,6 +69,7 @@ function manager(){
  screen='manage';header();
  main.innerHTML=titleBlock('题库管理',button('newGroup','新建分组','FolderPlus','outline small')+button('upload','导入题库','Upload','primary small'))+
  `<div class="upload" id="drop"><div>${ic('Files',26)}<div><strong>导入手机题库或完整备份</strong><small>选择或拖入一个 .json 文件，仅在本机读取</small></div></div>${button('settings','备份与恢复','Download','link small')}</div>
+ ${conversionHelp()}
  <div class="section-head"><div class="flex"><input type="checkbox" id="allBanks" aria-label="选择全部题库"> 全选　${banks.length} 个题库</div><div class="actions">${button('moveMany','移动','FolderInput','small link')}${button('delMany','删除','Trash2','small link muted')}</div></div>`+
  groups.map(g=>`<section class="card group"><div class="section-head"><h2>${ic('Folder')}${esc(g.name)}</h2><div class="actions">${g.id===1?'':tool('renameG:'+g.id,'重命名分组','Pencil')+tool('delGroup:'+g.id,'删除分组','Trash2')}</div></div>
  ${g.subjects.length?g.subjects.map(b=>`<div class="record"><input type="checkbox" aria-label="选择${esc(b.name)}" class="bankid" value="${b.id}"><div class="recinfo"><strong>${esc(b.name)}</strong><small>${b.question_count} 道题</small></div><div class="actions">${button('chooseBank:'+b.id,'去练习','Play','link small')}${tool('renameB:'+b.id,'重命名题库','Pencil')}${tool('moveOne:'+b.id,'移动到分组','FolderInput')}${tool('delBank:'+b.id,'删除题库','Trash2')}</div></div>`).join(''):'<p class="muted">此分组暂无题库</p>'}</section>`).join('');
@@ -89,7 +90,7 @@ async function deleteBank(ids){
  for(let id of ids)await api('subjects/'+id,'DELETE');
  await refresh();setDefaults();manager()
 }
-Object.assign(eventMap,{settings,search,details,backup:downloadBackup,restore:()=>chooseFile(true),
+Object.assign(eventMap,{settings,search,details,copyPrompt,backup:downloadBackup,restore:()=>chooseFile(true),
  single:async id=>{const q=loaded.get(+id)||await api('questions/'+id);startQuiz([q],shortTitle(titleOf(q.subject_id))+' · 单题练习','单题')},
  wrongRun:()=>startQuiz(recent,'错题本 · '+recent.length+' 题','错题'),
  removeWrong:async id=>{await api('wrongbook/'+id,'DELETE');await refresh();await wrongBook();tell('已移出错题本')},

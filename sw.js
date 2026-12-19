@@ -1,5 +1,5 @@
 'use strict';
-const prefix='tk-shell-'+self.registration.scope+'-',version=prefix+'11905de38bfeb1';
+const prefix='tk-shell-'+self.registration.scope+'-',version=prefix+'beb650a50dfac2';
 const assets=["grading.js", "icon-192.png", "icon-512.png", "icons.js", "index.html", "library.js", "manifest.webmanifest", "mark.svg", "mobile.js", "offline.js", "practice.js", "scope.svg", "study.css", "study.js"];
 const path=new URL(self.registration.scope).pathname;
 self.addEventListener('install',event=>{

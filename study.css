@@ -385,3 +385,35 @@ nav a{font-size:13px}.filters select{font-size:14px}.recinfo{font-size:14px}.rec
 
 @media(max-width:365px){.onboard .billboard p{font-size:12px;max-width:67%}.onboard .machine{right:-7%}}
 
+/* JSON import help, shared by the welcome and library screens. */
+.convertHelp{padding:17px 27px 13px;margin-top:20px}
+.upload+.convertHelp{margin:0 0 18px}
+.convertHelp+.section-head{margin-bottom:12px}
+.convertHead,.convertHead h2,.promptDetails summary{display:flex;align-items:center;gap:8px}
+.convertHead{justify-content:space-between}
+.convertHead h2{font-size:17px}
+.convertHead h2 .ico,.promptDetails summary{color:var(--link)}
+.convertHelp .copyPrompt{min-height:40px;padding:8px 14px;background:var(--tint);color:var(--link);border:1px solid var(--line);font-size:14px}
+.convertHelp .copyPrompt:hover:not(:disabled){border-color:var(--link)}
+.convertHelp p{margin:4px 0;color:var(--sub);font-size:14px;line-height:1.7}
+.promptDetails summary{list-style:none;cursor:pointer;width:fit-content;min-height:34px;gap:5px;font-size:14px;font-weight:550}
+.promptDetails summary::-webkit-details-marker{display:none}
+.promptHide,.promptDetails[open] .promptShow,.copyHint:empty{display:none}
+.promptDetails[open] .promptHide{display:inline}
+.promptDetails[open] summary .ico{transform:rotate(180deg)}
+.promptDetails textarea{display:block;margin:6px 0 7px;background:var(--soft);font-size:14px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+@media(max-width:790px){
+ .convertHelp{padding:14px 20px 10px;margin-top:16px}
+}
+@media(max-width:560px){
+ .convertHelp{padding:13px 16px 8px;margin-top:13px}
+ .convertHead h2{font-size:16px;gap:6px}
+ .convertHelp .copyPrompt{font-size:13px;padding:8px 10px}
+ .convertHelp p{font-size:13px;margin:6px 0 0}
+ .promptDetails summary{font-size:13px;min-height:39px}
+ .promptDetails textarea{font-size:16px;max-height:42vh}
+}
+@media(max-width:365px){
+ .convertHead h2{font-size:15px}
+ .convertHead h2 .ico{display:none}
+}
