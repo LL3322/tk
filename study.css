@@ -341,9 +341,26 @@ nav a{font-size:13px}.filters select{font-size:14px}.recinfo{font-size:14px}.rec
 .step p{font-size:14px;color:var(--sub);line-height:1.85;margin-top:7px}
 .example{background:var(--soft);padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:12px;font-size:13px}
 .settings h3{margin-top:19px}
-.settings .saveOps{margin:0 0 24px;gap:8px}
+.settings .saveOps{margin:0;gap:8px}
 .settings .saveOps .btn{font-size:14px}
 .upload .btn{align-self:center}
+.pasteHelp{display:flex;gap:4px;align-items:center;color:var(--sub);font-size:14px;margin-top:4px}
+.pasteHelp .btn,.upload .fileActions .btn{min-height:40px;font-size:14px}
+.onboard .pasteHelp{color:#dceaff;margin-bottom:-7px}
+.onboard .pasteHelp .btn{color:white}
+.upload .fileActions{flex-wrap:wrap;gap:4px 16px}
+#pasteForm textarea{display:block;font-size:16px;line-height:1.5;max-height:32vh;overflow-wrap:anywhere;white-space:pre-wrap;background:var(--soft);user-select:text;-webkit-user-select:text}
+#pasteForm small{display:block;color:var(--sub);margin-top:10px}
+#pasteForm .pasteError{font-size:14px;color:var(--red);margin:10px 0 0}
+#pasteForm .pasteError:empty{display:none}
+#pasteForm .foot{margin-top:16px}
+#pasteForm .btn{min-width:88px}
+@media(max-width:790px){
+ .upload{flex-wrap:wrap;gap:6px}
+ .upload .fileActions{justify-content:space-between;width:100%}
+ .onboard .pasteHelp{justify-content:center;margin-bottom:-10px}
+ #pasteForm .btn{flex:1}
+}
 .master .deviceState{color:#deedff;margin-left:5px}
 @media(max-width:900px){.stepGrid{gap:19px}.step+.step{padding-left:19px}.onboard .billboard h1{font-size:29px}}
 @media(max-width:790px){

@@ -94,7 +94,7 @@ function welcome(){
  main.innerHTML='<section class="banner onboard"><div class="billboard">'+readiness()+
  '<h1>开始你的练习</h1><p>选择本机的 JSON 题库。<br>题目和记录仅存于此浏览器。</p><div class="importOps">'+
  button('upload','导入题库','Import','importMain')+button('restore','恢复备份','History','importOld')+
- '</div></div><img class="machine" alt="" src="./scope.svg"></section>'+
+ '</div>'+pasteLink()+'</div><img class="machine" alt="" src="./scope.svg"></section>'+
  conversionHelp()+
  '<section class="card firstSteps"><div class="section-head"><h2>在手机上刷题</h2>'+button('settings','使用帮助','CircleHelp','link small')+'</div>'+
  '<div class="stepGrid">'+[
@@ -106,7 +106,7 @@ function welcome(){
 function settings(){
  modal('设置与备份','<div class="settings">'+readiness()+
  '<h3>题库与答题记录</h3><p>仅保存在当前设备的这个浏览器中。换设备、换浏览器或清除网站数据前，请先导出备份。请勿使用无痕窗口保存进度。</p>'+
- '<div class="actions saveOps">'+button('backup','导出备份','Download','primary',banks.length||sessions.length?'':'disabled')+button('restore','恢复备份','History','outline')+'</div>'+
+ '<div class="actions saveOps">'+button('backup','导出备份','Download','primary',banks.length||sessions.length?'':'disabled')+button('restore','恢复备份','History','outline')+'</div>'+pasteLink(true)+
  '<h3>添加到手机桌面</h3><p>iPhone 用 Safari 打开，点分享，再选“添加到主屏幕”。安卓可在浏览器菜单里选择“安装应用”或“添加到主屏幕”。请从桌面图标打开后再导入。</p>'+
  '<h3>离线练习</h3><p>首次请联网打开，等上方提示“已可离线使用”。浏览器可能在空间不足时清理数据，请保留题库文件和最近的备份。</p>'+
  button('format','查看题库格式','FileText','link small')+'</div>')
@@ -118,20 +118,56 @@ function bankFormat(){
 }
 function chooseFile(restore=false){
  const input=document.getElementById('openFile');
+ // Some mobile pickers offer only media for a JSON filter. Validate the contents after selection.
+ if(navigator.maxTouchPoints>0||matchMedia('(pointer: coarse), (max-width: 790px)').matches)input.removeAttribute('accept');
+ else input.accept='.json,application/json';
  input.value='';
  input.onchange=()=>importFile(input.files[0],restore);
  input.click()
 }
-async function importFile(file,restore=false){
+function pasteLink(restore=false){
+ return '<div class="pasteHelp">找不到文件？'+button(restore?'pasteBackup':'pasteBank',restore?'粘贴备份':'粘贴 JSON','ClipboardList','small link')+'</div>'
+}
+// Wait for the old dialog's close event before opening a new confirmation on the same element.
+function closeImportDialog(){
+ if(!pop.open)return;
+ return new Promise(resolve=>{
+  pop.addEventListener('close',resolve,{once:true});
+  pop.close()
+ })
+}
+async function pasteJSON(restore=false){
+ await closeImportDialog();
+ const label=restore?'备份':'题库或备份';
+ modal(restore?'粘贴备份':'粘贴 JSON',`<form id="pasteForm">
+ <p>用文本方式打开 .json 文件，全选并复制内容，再粘贴到下方。</p>
+ <textarea aria-label="${label}的 JSON 内容" placeholder="在这里粘贴完整的${label}内容" rows="6" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
+ <p class="pasteError" role="alert"></p>
+ <small>仅在本机读取。恢复备份前会再次确认。</small>
+ <div class="foot">${button('close','取消',null,'outline')}<button type="submit" class="btn primary" disabled>${restore?'读取备份':'导入'}</button></div></form>`);
+ const form=$('#pasteForm'),box=$('textarea',form),error=$('.pasteError',form),submit=$('[type=submit]',form);
+ pop.addEventListener('close',()=>{box.value=''},{once:true});
+ box.oninput=()=>{error.textContent='';submit.disabled=!box.value.trim()};
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(submit.disabled)return;
+  submit.disabled=true;
+  box.readOnly=true;
+  try{await importFile(new Blob([box.value.trim()],{type:'application/json'}),restore,error)}
+  finally{box.readOnly=false;submit.disabled=!box.value.trim()}
+ }
+}
+async function importFile(file,restore=false,error=null){
  if(!file)return;
  try{
+  if(/^(image|video|audio)\//i.test(file.type))throw Error('请选择 .json 文件。如果只能选照片或视频，可以改用粘贴导入。');
   if(file.size>64*1024*1024)throw Error('文件过大，请选择小于 64 MB 的文件。');
   let data;
-  try{data=JSON.parse((await file.text()).replace(/^\uFEFF/,''))}catch{throw Error('文件无法读取，请选择 JSON 格式的题库或备份。')}
+  try{data=JSON.parse((await file.text()).replace(/^\uFEFF/,''))}catch{throw Error(error?'无法解析 JSON，请检查是否复制了完整内容，去掉多余的说明文字。':'文件无法读取，请选择 JSON 格式的题库或备份。')}
   let msg;
   if(data?.format==='tk.backup'||restore){
    const clean=libraryStore.validateBackup(data);
-   if(pop.open)pop.close();
+   await closeImportDialog();
    const info='备份中有 '+clean.banks.length+' 个题库和 '+clean.sessions.length+' 条练习记录。恢复会替换当前浏览器中的全部题库和进度。';
    if(!await ask('恢复备份',info,'确认恢复',null,true))return;
    await libraryStore.restore(clean);selection=[];localStorage.removeItem('tk.bank');msg='已恢复备份和练习记录';
@@ -142,7 +178,11 @@ async function importFile(file,restore=false){
   }
   if(pop.open)pop.close();
   await refresh();setDefaults();history.replaceState({},'','./');home();tell(msg)
- }catch(e){modal('未能导入','<p>'+esc(e instanceof TypeError?'文件内容不完整，请检查文件。':e.message)+'</p>'+button('close','知道了',null,'primary'))}
+ }catch(e){
+  const message=e instanceof TypeError?'内容不完整，请检查题库或备份。':e.message;
+  if(error&&error.isConnected&&pop.open){error.textContent=message;return}
+  modal('未能导入','<p>'+esc(message)+'</p><div class="foot">'+button(restore?'pasteBackup':'pasteBank',restore?'粘贴备份':'粘贴 JSON',null,'outline')+button('close','知道了',null,'primary')+'</div>')
+ }
 }
 async function downloadBackup(){
  if(screen==='quiz'&&!isStudy()&&(saveDirty||run?.id)){await syncSave();if(saveDirty)return}
