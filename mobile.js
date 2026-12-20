@@ -128,12 +128,21 @@ function welcome(){
   ['Download','定期备份进度','换设备或清理浏览器前，在设置中导出备份，保留题库、错题和答卷。']
  ].map(([i,title,body])=>'<div class="step"><h3>'+ic(i,21)+esc(title)+'</h3><p>'+esc(body)+'</p></div>').join('')+'</div></section>';
 }
+const isWeChat=()=>/MicroMessenger/i.test(navigator.userAgent);
+function progressEntry(){
+ const note=banks.length?
+  (isWeChat()?'微信可能拦截下载。先复制进度，再到手机浏览器的同一题库粘贴。':'微信和浏览器各自保存记录。在原浏览器复制，在这里粘贴。'):
+  '请先导入对应的题库或学习包，再到这里粘贴进度。';
+ return '<section class="moveEntry"><h3>跨浏览器转移进度</h3><p>'+note+'</p><div class="moveOps">'+
+ (banks.length?button('copyProgress','复制进度','Copy',isWeChat()?'primary':'outline'):button('upload','选择题库','Folder','primary'))+
+ button('pasteProgress','粘贴进度','ClipboardList',isWeChat()||!banks.length?'outline':'primary',banks.length?'':'disabled')+'</div></section>'
+}
 function settings(){
- modal('设置与备份','<div class="settings">'+readiness()+
- '<h3>题库与答题记录</h3><p>仅保存在当前设备的这个浏览器中。换设备、换浏览器或清除网站数据前，请先导出备份。请勿使用无痕窗口保存进度。</p>'+
- '<div class="actions saveOps">'+button('backup','导出备份','Download','primary',banks.length||sessions.length?'':'disabled')+button('restore','恢复备份','History','outline')+'</div>'+pasteLink(true)+
+ modal('设置与备份','<div class="settings">'+readiness()+progressEntry()+
+ '<h3>文件备份</h3><p>题库和答题记录仅保存在当前浏览器。清除数据前请导出备份，勿用无痕窗口保存进度。</p>'+
+ '<div class="actions saveOps">'+button('backup','导出备份','Download','outline',banks.length||sessions.length?'':'disabled')+button('restore','恢复备份','History','outline')+'</div>'+pasteLink(true)+
  (banks.length?'<div class="mergeEntry">'+button('merge','合并进度','History','outline small')+'<span>从旧备份补入记录，保留本机题库。</span></div>':'')+
-  '<h3>教材与课件</h3><p>从题库管理选择配套学习包 ZIP，可离线读原页。备份包含题目、讲解和练习记录，不含教材与课件。换设备后可先恢复备份，再选择同一个学习包。</p>'+button('shelf','打开本机书架','BookOpen','link small')+
+  '<h3>教材与课件</h3><p>学习包 ZIP 含教材、课件原页。备份 JSON 只带题目、题内配图、解析、原页索引和练习记录，文件更小。本机已保存的原页仍可阅读。换浏览器后，先恢复备份，再到「题库管理」选择原 ZIP 补齐原页。</p>'+button('shelf','打开本机书架','BookOpen','link small')+
  '<h3>添加到手机桌面</h3><p>iPhone 用 Safari 打开，点分享，再选“添加到主屏幕”。安卓可在浏览器菜单里选择“安装应用”或“添加到主屏幕”。请从桌面图标打开后再导入。</p>'+
  '<h3>离线练习</h3><p>首次请联网打开，等上方提示“已可离线使用”。浏览器可能在空间不足时清理数据，请保留题库文件和最近的备份。</p>'+
  button('format','查看题库格式','FileText','link small')+'</div>')
@@ -271,10 +280,10 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 async function mergePreview(rows,kind,allowRestore=false){
  await closeImportDialog();
- const update=kind==='bank';
+ const update=kind==='bank',moving=kind==='progress';
  const pair=row=>update?row.from.bank.name+' · '+row.from.items.length+' 题':
   row.from.bank.name+'（'+row.from.items.length+' 题）→ '+row.to.bank.name+'（'+row.to.items.length+' 题）';
- const pick=rows.length>1?'<label class="mergeSelect">'+(update?'选一个本机题库更新':'选择备份题库 → 本机题库')+
+ const pick=rows.length>1?'<label class="mergeSelect">'+(update?'选一个本机题库更新':moving?'选择来源题库 → 本机题库':'选择备份题库 → 本机题库')+
   '<select id="mergePair">'+rows.map((row,i)=>'<option value="'+i+'">'+esc(pair(row))+'（匹配 '+row.pairs.size+' 题）</option>').join('')+'</select></label>':'';
  const alt=update?'<button class="btn outline" id="mergeAlt">另存为新题库</button>':
   allowRestore?'<button class="btn link muted" id="mergeAlt">改用完整恢复</button>':'';
@@ -292,7 +301,7 @@ async function mergePreview(rows,kind,allowRestore=false){
   const {from,to,pairs,done,both,ambiguous}=current();
   const count=pairs.size,extra=to.items.length-count,left=from.items.length-count;
   const label=(hint,obj)=>'<div class="mergeName"><span>'+hint+'</span><strong>'+esc(obj.bank.name)+'</strong><span>'+obj.items.length+' 题</span></div>';
-  let body=label(update?'本机':'备份',from)+label(update?'文件':'本机',to);
+  let body=label(update?'本机':moving?'来源':'备份',from)+label(update?'文件':'本机',to);
   if(update){
    body+='<div class="mergeStats">'+metric(count,'匹配旧题')+metric(extra,'新增题目')+metric(done,'已练保留')+'</div>'+
     '<p>更新后共 <b>'+(to.items.length+left)+'</b> 题。保留原有的作答记录、错题和标记。新增题目从未做开始。</p>';
@@ -301,8 +310,8 @@ async function mergePreview(rows,kind,allowRestore=false){
   }else{
    body+='<div class="mergeStats">'+metric(count,'匹配题目')+metric(done-both,'补入已练')+metric(both,'两边已练')+'</div>'+
     '<p>只把匹配题目的作答、错题和答卷标记合入本机，不替换题库。相同记录会去重。</p>';
-   if(left)body+='<p class="mergeWarning">备份中 '+left+' 道题未匹配'+(ambiguous?'，其中 '+ambiguous+' 道重复题无法区分':'')+'。这些题及其记录将跳过，混合答卷只保留匹配部分。</p>';
-   if(both)body+='<label class="mergeSelect">两边都做过时，当前对错和错题状态以哪边为准？<select id="mergePriority"><option value="local">以本机为准</option><option value="file">以备份为准</option></select></label>';
+   if(left)body+='<p class="mergeWarning">'+(moving?'来源题库有 ':'备份中 ')+left+' 道题未匹配'+(ambiguous?'，其中 '+ambiguous+' 道重复题无法区分':'')+'。'+(moving?'已作答但未匹配 '+current().unmatchedDone+' 题。':'')+'未匹配的记录将跳过。</p>';
+   if(both)body+='<label class="mergeSelect">两边都做过时，当前对错和错题状态以哪边为准？<select id="mergePriority"><option value="local">以本机为准</option><option value="file">'+(moving?'以复制的进度为准':'以备份为准')+'</option></select></label>';
    body+='<div class="mergeTip">本机其他题库和未匹配的进度保持原样。'+(both?'旧版记录缺少每次作答的时间，请按实际情况选择。':'')+'</div>'
   }
   info.innerHTML=body
@@ -317,13 +326,182 @@ async function mergePreview(rows,kind,allowRestore=false){
   if(other)other.onclick=()=>{answer=update?'new':'restore';pop.close()}
  })
 }
-async function downloadBackup(){
+async function downloadBackup(force=false){
+ if(isWeChat()&&!force&&banks.length)return showProgress();
  if(screen==='quiz'&&!isStudy()&&(saveDirty||run?.id)){await syncSave();if(saveDirty)return}
  const data=await libraryStore.backup();
  const a=document.createElement('a');
  const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
  a.href=url;a.download='题库备份_'+new Date().toISOString().replace(/\D/g,'').slice(0,14)+'.json';
  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
- tell('备份包含题库和作答记录，请妥善保存')
+ tell('JSON 备份包含题库和记录，不含教材与课件原页。请确认文件已下载。')
 }
+
+// The clipboard is only used after a button press. Never put answers in a URL.
+// Keep the transport plain ASCII and allow small parts for limited clipboards.
+const progressWire=(()=>{
+ const limit=32*1024*1024,regular=256*1024,small=4000;
+ const invalid='进度码不完整或有误。请全选重试，复制不全可在原浏览器选择「分段复制」。';
+ async function checksum(bytes){
+  if(!globalThis.crypto?.subtle)throw Error('当前环境无法校验进度码，请用 HTTPS 地址打开。');
+  const hash=await crypto.subtle.digest('SHA-256',bytes);
+  return [...new Uint8Array(hash,0,12)].map(n=>n.toString(16).padStart(2,'0')).join('')
+ }
+ async function encode(data){
+  const bytes=new TextEncoder().encode(JSON.stringify(data));
+  if(bytes.length>limit*3/4)throw Error('记录太多，无法通过剪贴板转移，请使用文件备份。');
+  let binary='';
+  for(let i=0;i<bytes.length;i+=16384)binary+=String.fromCharCode(...bytes.subarray(i,i+16384));
+  const key=await checksum(bytes),payload=btoa(binary);
+  return split=>{
+   const width=split?small:regular,total=Math.ceil(payload.length/width);
+   return {total,canSplit:payload.length>small,part:i=>
+    ['TK1',key,payload.length,width,i+1,payload.slice(i*width,(i+1)*width)].join('.')}
+  }
+ }
+ function receiver(){
+  let group='',parts=new Map();
+  return async text=>{
+   if(text.length>regular+4096)throw Error('内容过长。请每次只粘贴一段进度码。');
+   const values=text.replace(/\s/g,'').split('.');
+   const [tag,key,size,span,index,payload]=values;
+   if(tag!=='TK1')throw Error('请在原浏览器的「设置与备份」中复制进度，粘贴以 TK1. 开头的完整进度码。');
+   if(values.length!==6||!/^[0-9a-f]{24}$/.test(key)||![size,span,index].every(n=>/^[1-9]\d{0,7}$/.test(n)))throw Error(invalid);
+   const n=Number(size),width=Number(span),i=Number(index),total=Math.ceil(n/width);
+   if(n>limit||n%4||![regular,small].includes(width)||i>total||payload.length!==Math.min(width,n-(i-1)*width)||!/^[a-zA-Z0-9+/]+={0,2}$/.test(payload))throw Error(invalid);
+   const id=values.slice(1,4).join('.');
+   if(group&&group!==id)throw Error('这些分段不属于同一次复制。请继续粘贴原来的分段，或关闭后重新开始。');
+   group=id;
+   parts.set(i,payload);
+   if(parts.size<total){
+    let next=1;while(parts.has(next))next++;
+    return {received:parts.size,total,next}
+   }
+   const full=Array.from({length:total},(_,j)=>parts.get(j+1)).join('');
+   group='';parts.clear();
+   let bytes;
+   try{bytes=Uint8Array.from(atob(full),c=>c.charCodeAt(0))}catch{throw Error(invalid)}
+   if(await checksum(bytes)!==key)throw Error('校验失败，本机未改动。请重新复制全部进度码。');
+   try{return {data:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes))}}catch{throw Error(invalid)}
+  }
+ }
+ return {encode,receiver}
+})();
+async function saveForTransfer(){
+ if(screen!=='quiz'||isStudy())return;
+ if(locked)throw Error('请等本题提交完成后再转移。');
+ if(saveDirty||run?.id){await syncSave();if(saveDirty)throw Error('当前练习未能保存，请先保存进度。')}
+}
+async function showProgress(){
+ await closeImportDialog();
+ if(!banks.length)return settings();
+ const selector=banks.length===1?'<strong class="moveName">'+esc(banks[0].name)+'</strong>':
+  '<label class="mergeSelect">选择要复制的题库<select id="progressBank">'+banks.map(b=>'<option value="'+b.id+'" '+(selection[0]===b.id?'selected':'')+'>'+esc(b.name)+'</option>').join('')+'</select></label>';
+ modal('复制进度','<div class="movePanel">'+selector+
+  '<p id="moveSummary" role="status"></p><div id="moveReady" hidden>'+
+  '<p>先在新浏览器导入同一套题库。复制后，去那里打开「设置与备份 → 粘贴进度」。</p>'+
+  '<div class="moveBar"><label for="progressText">进度码</label><button class="btn link small" type="button" id="splitCode">分段复制</button></div>'+
+  '<textarea id="progressText" readonly rows="3" dir="ltr" spellcheck="false" autocomplete="off"></textarea>'+
+  '<div id="movePages" class="moveBar" hidden><button class="btn outline small" type="button">上一段</button><strong></strong><button class="btn outline small" type="button">下一段</button></div>'+
+  '<button class="btn primary moveFull" type="button" id="copyCode">'+ic('Copy')+'复制进度码</button>'+
+  '<p id="moveStatus" role="status"></p><small>含个人作答和答卷，请勿公开。仅转移当前题库的记录，不含题目及教材。</small></div>'+
+  (isWeChat()?'<div class="moveAlternative">'+button('backupFile','仍尝试下载 JSON 备份','Download','link small')+'</div>':'')+'</div>');
+ const picker=$('#progressBank'),summary=$('#moveSummary'),panel=$('#moveReady'),box=$('#progressText');
+ const paste=$('#copyCode'),status=$('#moveStatus'),pages=$('#movePages'),toggle=$('#splitCode');
+ let generation=0;
+ const active=id=>id===generation&&pop.open&&box.isConnected;
+ pop.addEventListener('close',()=>{
+  generation++;box.value='';paste.onclick=toggle.onclick=pages.firstElementChild.onclick=pages.lastElementChild.onclick=null;
+  if(picker)picker.onchange=null
+ },{once:true});
+ async function prepare(){
+  const id=++generation;
+  panel.hidden=true;box.value='';summary.textContent='正在整理本机记录…';
+  try{
+   await saveForTransfer();
+   if(!active(id))return;
+   const data=await libraryStore.exportProgress(Number(picker?.value||banks[0].id));
+   const encode=await progressWire.encode(data);
+   if(!active(id))return;
+   summary.textContent=data.results.length+' 次作答，'+data.sessions.length+' 份答卷。';
+   let split=false,part=0,code=encode(false);
+   const show=()=>{
+    box.value=code.part(part);box.scrollTop=0;
+    toggle.hidden=!code.canSplit;
+    toggle.textContent=split?'退出分段':'分段复制';
+    pages.hidden=code.total===1;
+    pages.firstElementChild.disabled=part===0;
+    pages.lastElementChild.disabled=part===code.total-1;
+    $('strong',pages).textContent='第 '+(part+1)+' / '+code.total+' 段';
+    paste.innerHTML=ic('Copy')+(code.total===1?'复制进度码':'复制第 '+(part+1)+' 段');
+    status.textContent=pages.hidden?'':'逐段复制并切换浏览器粘贴。请保持两边的窗口打开。'
+   };
+   toggle.onclick=()=>{split=!split;code=encode(split);part=0;show()};
+   pages.firstElementChild.onclick=()=>{if(part>0){part--;show()}};
+   pages.lastElementChild.onclick=()=>{if(part+1<code.total){part++;show()}};
+   paste.onclick=async()=>{
+    const value=box.value;
+    let copied=false;
+    try{await navigator.clipboard.writeText(value);copied=true}catch{
+     if(!active(id)||box.value!==value)return;
+     box.focus();box.select();box.setSelectionRange(0,value.length);
+     try{copied=document.execCommand('copy')}catch{}
+    }
+    if(!active(id)||box.value!==value)return;
+    status.textContent=copied?(pages.hidden?'已复制。请切换至新浏览器，点「粘贴进度」。':'第 '+(part+1)+' 段已复制，请先去新浏览器粘贴这一段。'):
+     '当前浏览器未允许自动复制。请长按上方进度码，选择「全选 → 复制」。'
+   };
+   panel.hidden=false;show()
+  }catch(e){if(active(id))summary.textContent=e.message}
+ }
+ if(picker)picker.onchange=prepare;
+ await prepare()
+}
+async function pasteProgress(){
+ await closeImportDialog();
+ if(!banks.length)return settings();
+ modal('粘贴进度','<form id="progressForm" class="movePanel">'+
+  '<p>从原浏览器的「设置与备份 → 复制进度」取得进度码。请先在这里导入同一套题库。</p>'+
+  '<textarea id="progressInput" aria-label="粘贴进度码" placeholder="长按粘贴以 TK1. 开头的进度码" rows="5" dir="ltr" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"></textarea>'+
+  '<p role="status" id="moveStatus"></p><p class="moveError" role="alert"></p>'+
+  '<button class="btn primary moveFull" type="submit" disabled>预览合并</button>'+
+  '<small>核对后再确认。保留本机题库，重复的作答会自动去重。</small></form>');
+ const form=$('#progressForm'),box=$('#progressInput'),status=$('#moveStatus'),error=$('.moveError',form),submit=$('[type=submit]',form);
+ const receive=progressWire.receiver();
+ pop.addEventListener('close',()=>{box.value='';form.onsubmit=null;box.oninput=null},{once:true});
+ box.oninput=()=>{error.textContent='';submit.disabled=!box.value.trim()};
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  if(submit.disabled)return;
+  submit.disabled=true;box.readOnly=true;error.textContent='';
+  const active=()=>form.isConnected&&pop.open;
+  try{
+   const result=await receive(box.value);
+   if(!active())return;
+   if(result.received){
+    box.value='';
+    status.textContent='已收到 '+result.received+' / '+result.total+' 段。请保持此窗口打开，继续粘贴第 '+result.next+' 段。';
+    submit.textContent=result.received+1===result.total?'预览合并':'接收这一段';
+    return
+   }
+   status.textContent='正在匹配题目…';
+   await saveForTransfer();
+   if(!active())return;
+   const merged=await libraryStore.mergeProgress(result.data,rows=>active()?mergePreview(rows,'progress'):null);
+   if(!merged)return;
+   selection=[merged.id];localStorage.setItem('tk.bank',merged.id);
+   clearInterval(timerRef);await refresh();setDefaults();history.replaceState({},'','./');home();
+   modal('进度已合并','<div id="progressDone" class="movePanel"><strong class="moveName">'+esc(titleOf(merged.id))+'</strong>'+
+    '<p>匹配 '+merged.matched+' 题，新增 '+merged.added+' 次作答、'+merged.imported+' 份答卷，更新 '+merged.extended+' 份答卷。</p>'+
+    '<p>请在「练习记录」和「错题本」核对。建议再导出一份文件备份。</p>'+button('close','完成',null,'primary moveFull')+'</div>')
+  }catch(e){
+   if(active()){
+    status.textContent='';error.textContent=e.message;box.focus();box.select()
+   }else if(!pop.open)modal('未能合并','<p>'+esc(e.message)+'</p>'+button('pasteProgress','重新粘贴',null,'primary'))
+  }finally{box.readOnly=false;submit.disabled=!box.value.trim()}
+ }
+}
+document.addEventListener('DOMContentLoaded',()=>{
+ Object.assign(eventMap,{copyProgress:showProgress,pasteProgress,backupFile:()=>downloadBackup(true)})
+});
 

@@ -136,13 +136,13 @@ const libraryStore=(()=>{
   return JSON.stringify([q.scope,q.qtype,q.content.trim(),q.options,q.correct_answer.trim(),rule,
    q.figure||'',q.figures||[],q.option_figures||[]])
  }
- function banksByContent(state){
+ function banksByContent(state,keyOf=matchKey){
   const byId=new Map(state.banks.map(b=>[b.id,{bank:b,items:[],index:new Map(),done:new Set()}]));
   const ids=new Map();
   for(const q of state.questions){
    const b=byId.get(q.subject_id);if(!b)continue;
    b.items.push(q);ids.set(q.id,b);
-   const key=matchKey(q);
+   const key=keyOf(q);
    if(!b.index.has(key))b.index.set(key,[]);
    b.index.get(key).push(q)
   }
@@ -349,16 +349,100 @@ const libraryStore=(()=>{
   validateBackup({format:'tk.backup',version:1,state:s});
   return {id:to.bank.id,added:added.length,imported,extended,matched:pairs.size}
  }
- async function mergeBackup(backup,pick){
-  const prior=await transact(false,s=>s);
-  const plans=candidates(banksByContent(backup),banksByContent(prior));
+ async function applyMerge(prior,backup,plans,pick,allowRestore){
   const choice=await pick(plans);
-  if(!choice||choice==='restore')return choice;
+  if(!choice)return;
+  if(choice==='restore')return allowRestore?'restore':undefined;
   need(plans.includes(choice.plan));
   return transact(true,s=>{
    unchanged(s,prior);
    return mergeRecords(s,backup,choice.plan,choice.preferFile===true)
   })
+ }
+ async function mergeBackup(backup,pick){
+  const prior=await transact(false,s=>s);
+  const plans=candidates(banksByContent(backup),banksByContent(prior));
+  return applyMerge(prior,backup,plans,pick,true)
+ }
+ // A progress transfer carries no question material. Use the file merge's exact
+ // identity rules, including the source label needed to disambiguate repeats.
+ async function progressKeys(questions){
+  need(globalThis.crypto?.subtle,'当前浏览器不支持生成题目标识，请用 HTTPS 地址打开题库。');
+  const encoder=new TextEncoder(),rows=[];
+  async function digest(text){
+   const bytes=await crypto.subtle.digest('SHA-256',encoder.encode(text));
+   return btoa(String.fromCharCode(...new Uint8Array(bytes,0,16))).slice(0,22)
+  }
+  // Limit outstanding work to one question. A single image can be several MB.
+  for(const q of questions){
+   const key=await digest(matchKey(q));
+   const description=q.description?await digest(JSON.stringify(q.description)):'';
+   rows.push({id:q.id,subject_id:q.subject_id,key,description})
+  }
+  return rows
+ }
+ async function exportProgress(bankId){
+  const state=await transact(false,s=>s),bank=state.banks.find(b=>b.id===bankId);
+  need(bank,'找不到这个题库，请刷新后重试。');
+  const questions=state.questions.filter(q=>q.subject_id===bank.id);
+  const ids=new Map(questions.map(q=>[q.id,q.id]));
+  // Restrict mixed sessions to this bank while keeping the cursor and timer.
+  const {rows,entries}=attempts(state,ids);
+  need(rows.length||entries.length,'这个题库还没有可转移的作答或答卷。');
+  need(questions.length<=10000&&rows.reduce((n,x)=>n+x.data.length,0)<=1000000,'记录过多，请改用文件备份。');
+  return {
+   format:'tk.progress',version:1,bank:{id:bank.id,name:bank.name},
+   questions:(await progressKeys(questions)).map(q=>[q.id,q.key,q.description]),
+   results:entries.map(({r})=>[r.id,r.qid,(r.right?1:0)|(r.removed?2:0)]),
+   sessions:rows.map(x=>[x.id,x.name,x.mode,x.created_at,x.current_index,x.is_complete?1:0,
+    x.data.map(r=>[r.qid,(r.done?1:0)|(r.marked?2:0)|(r.isCorrect?4:0)|(r.manual?8:0),
+     r.draft,r.userAns,r.record,r.seconds])])
+  }
+ }
+ function readProgress(bundle){
+  const used=new Set([1]),qids=new Set(),records=new Map();
+  const unique=id=>{need(!used.has(num(id)));used.add(id);return id};
+  const tuple=(values,n)=>{need(list(values,n).length===n);return values};
+  const flags=(value,max)=>{need(num(value,0)<=max);return value};
+  const digest=value=>{need(/^[a-zA-Z0-9+/]{21}[AQgw]$/.test(str(value,22)));return value};
+  const bank={id:unique(bundle.bank?.id),name:label(bundle.bank.name)};
+  const questions=list(bundle.questions,10000).map(v=>{
+   const [id,key,desc]=tuple(v,3);
+   qids.add(unique(id));
+   return {id,subject_id:bank.id,key:digest(key),description:desc===''?'':digest(desc)}
+  });
+  const results=list(bundle.results,1000000).map(v=>{
+   const [id,qid,bits]=tuple(v,3);
+   need(qids.has(qid));flags(bits,3);records.set(unique(id),qid);
+   return {id,qid,right:!!(bits&1),removed:!!(bits&2)}
+  });
+  let slots=0;
+  const sessions=list(bundle.sessions).map(v=>{
+   const [id,name,mode,created_at,current_index,complete,rows]=tuple(v,7);
+   str(created_at,64);flags(complete,1);list(rows,10000);
+   slots+=rows.length;need(slots<=1000000);
+   const data=rows.map(row=>{
+    const [qid,bits,draft,userAns,record,seconds]=tuple(row,6);
+    flags(bits,15);need(qids.has(qid));
+    need(record===0||((bits&1)&&records.get(record)===qid));
+    return {qid,done:bits&1,marked:bits&2,isCorrect:bits&4,manual:bits&8,
+     draft,userAns,record,seconds:num(seconds,0)}
+   });
+   return packSession({name,mode,current_index,is_complete:complete,data},unique(id),created_at)
+  });
+  need(questions.length&&(results.length||sessions.length));
+  return {banks:[bank],questions,results,sessions}
+ }
+ async function mergeProgress(bundle,pick){
+  need(bundle?.format==='tk.progress'&&bundle.version===1,'请粘贴题库生成的进度码。');
+  let backup;
+  try{backup=readProgress(bundle)}catch{throw Error('进度码不完整或内容异常，请重新复制。')}
+  const prior=await transact(false,s=>s);
+  const questions=await progressKeys(prior.questions.filter(q=>q.subject_id));
+  const byDigest=state=>banksByContent(state,q=>q.key);
+  const plans=candidates(byDigest(backup),byDigest({...prior,questions}));
+  for(const row of plans)row.unmatchedDone=row.from.done.size-row.done;
+  return applyMerge(prior,backup,plans,pick,false)
  }
  function packSession(data,id,created_at){
   const rows=list(data.data,10000).map(r=>({
@@ -476,7 +560,7 @@ const libraryStore=(()=>{
   throw Error('操作未完成，请刷新后重试。')
  }
  return {
-  readCourse,removeCourse,
+  readCourse,removeCourse,exportProgress,mergeProgress,
   api:(path,method='GET',data)=>transact(method!=='GET',s=>route(s,path,method,data)),
   summary:()=>transact(false,s=>['groups','overview','sessions'].map(path=>route(s,path,'GET'))),
   backup:()=>transact(false,state=>({format:'tk.backup',version:1,created:new Date().toISOString(),state})),
