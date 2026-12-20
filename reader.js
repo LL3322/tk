@@ -89,8 +89,7 @@ function lessonHTML(q){
  if(!l)return '';
  const text=l.sections.map(([h,t])=>'<section><h5>'+esc(h)+'</h5><p>'+richText(t)+'</p></section>').join('');
  const sources=(l.refs||[]).map(r=>{
-  const action='read:'+l.course+':'+r.volume+':';
-  const jumps=r.pages.map(p=>button(action+p,'第 '+p+' 页',null,'pageJump')).join('');
+  const jumps=r.pages.map(p=>'<button type="button" class="btn pageJump" data-preview-page="'+p+'" aria-pressed="'+(p===r.pages[0])+'">第 '+p+' 页</button>').join('');
   return '<details class="original" data-course="'+esc(l.course)+'" data-volume="'+esc(r.volume)+'" data-page="'+r.pages[0]+'"><summary>'+ic('BookOpen',16)+'<span>'+esc(r.label)+'原文</span><small>第 '+[...r.pages].sort((a,b)=>a-b).join('、')+' 页</small>'+ic('ChevronDown',16)+'</summary><div class="jumpLinks">'+jumps+'</div><div class="sourcePreview" aria-live="polite"></div></details>'
  }).join('');
  return '<section class="lesson"><div class="lessonEyebrow">知识点讲解<span>复习整理</span></div><h4>'+esc(l.title)+'</h4>'+text+(sources?'<div class="sourceList">'+sources+'</div>':'')+'</section>'
@@ -109,27 +108,63 @@ const courseReader=(()=>{
   if(el?.dataset.url){URL.revokeObjectURL(el.dataset.url);delete el.dataset.url}
  };
  const missing='本机还没有配套原页。请在「题库管理」选择对应的学习包 ZIP，题库和进度可以保留。';
- // Inline originals are loaded only when requested, even in a long answer sheet.
- document.addEventListener('toggle',async e=>{
-  const d=e.target;if(!d.matches?.('details.original'))return;
-  const target=$('.sourcePreview',d);
-  revoke(target);target.replaceChildren();
-  if(!d.open)return;
-  const {course,volume:id,page}=d.dataset;
-  const token=String(++previewCounter);
-  target.dataset.pending=token;target.textContent='正在读取原页…';
-  try{
-   const v=volume(await get(course),id);
-   const n=Number(page)+(v?.offset||0);
-   if(!v?.pages[n-1]){target.textContent=missing;return}
-   const blob=await libraryStore.readCourse(course,true);
-   if(!blob||!d.isConnected||!d.open||target.dataset.pending!==token)return;
-   const url=pageUrl(blob,v,n);target.dataset.url=url;
-   const caption=esc(v.title)+' · '+pageName(v,n);
-   target.innerHTML=button('read:'+course+':'+id+':'+page,'<img alt="'+caption+'" src="'+url+'"><span>打开阅读器 · '+pageName(v,n)+'</span>',null,'previewLink')
-  }catch{target.textContent='原页读取失败，请重新导入学习包。'}
+ // Only the footer opens the reader. Each source keeps its own page selection.
+ document.addEventListener('click',e=>{
+  const btn=e.target.closest('.pageJump[data-preview-page]');
+  const d=btn?.closest('details.original');
+  if(!d?.open)return;
+  if(d.dataset.page===btn.dataset.previewPage&&$('.sourcePreview img',d))return;
+  d.dataset.page=btn.dataset.previewPage;
+  for(const item of $$('.pageJump',d))item.setAttribute('aria-pressed',String(item===btn));
+  preview(d)
+ });
+ document.addEventListener('toggle',e=>{
+  if(e.target.matches?.('details.original'))preview(e.target)
  },true);
  let previewCounter=0;
+ async function preview(d){
+  const target=$('.sourcePreview',d);
+  const token=String(++previewCounter);
+  target.dataset.pending=token;
+  const active=()=>d.isConnected&&d.open&&target.dataset.pending===token;
+  if(!d.open){
+   revoke(target);target.replaceChildren();target.removeAttribute('aria-busy');return
+  }
+  const {course,volume:id,page}=d.dataset;
+  target.setAttribute('aria-busy','true');
+  // Keep the old sheet's height until the next image is ready, to avoid scroll jumps.
+  const link=$('.previewLink',target);
+  if(link){link.disabled=true;link.textContent='正在读取第 '+page+' 页…'}
+  else target.textContent='正在读取原页…';
+  let url;
+  try{
+   const v=volume(await get(course),id);
+   if(!active())return;
+   const n=Number(page)+(v?.offset||0);
+   if(!v?.pages[n-1])throw Error(missing);
+   const blob=await libraryStore.readCourse(course,true);
+   if(!active())return;
+   if(!blob)throw Error(missing);
+   const img=new Image();
+   img.alt=v.title+' · '+pageName(v,n);
+   url=pageUrl(blob,v,n);
+   await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url});
+   if(!active())return;
+   const sheet=document.createElement('div');
+   sheet.className='previewSheet';
+   sheet.innerHTML=button('read:'+course+':'+id+':'+page,'打开阅读器 · '+pageName(v,n),null,'previewLink');
+   sheet.prepend(img);
+   revoke(target);target.replaceChildren(sheet);
+   target.dataset.url=url;url=null
+  }catch(err){
+   if(active()){
+    revoke(target);target.textContent=err?.message===missing?missing:'原页读取失败，请重试或重新导入学习包。'
+   }
+  }finally{
+   if(url)URL.revokeObjectURL(url);
+   if(active())target.removeAttribute('aria-busy')
+  }
+ }
  new MutationObserver(records=>{
   for(const record of records)for(const el of record.removedNodes){
    if(el.nodeType!==1)continue;
