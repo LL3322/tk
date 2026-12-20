@@ -9,7 +9,7 @@ const digitOptions=q=>/单选|多选|选择/.test(q.qtype)?'ABCD'.slice(0,q.opti
 function blanks(q){return q.blank_count||1}
 function humanAnswer(q,key,parts){
  if(parts?.length)return parts.join('、');
- if(q.qtype==='简答题'&&hasMath(key))return key;
+ if(q.qtype==='简答题')return key;
  if(isText(q))return String(key||'').split(/[|；;\n]+/).map(p=>p.split(/~|\/\//)[0]).join('、');
  if(q.qtype.includes('判断'))return /^(正确|对|√|TRUE|A)$/i.test(key)?'正确':'错误';
  return key||'—'
@@ -19,8 +19,8 @@ function analysisHTML(q,r={}){
  const answer=humanAnswer(q,key,r.parts);
  const split=String(r.explanation||q.explanation||'').split(/\n依据[　 ]*/);
  const why=split[0].split('\n');
- if(!q.explanation_figures?.length&&!hasMath(split[0])&&why.length>1&&why[0].length<70&&!/存疑|原卷|歧义/.test(why[0]))why.shift();
- return `<div class="explain"><b>参考答案　${richText(answer)}</b><div class="why">${richText(why.join('\n'))}</div>${pictureGroup(q.explanation_figures,'解析图')}${split[1]?`<small class="source">${ic('BookOpen',15)}${esc(split[1])}</small>`:''}</div>`
+ if(!q.lesson&&!q.explanation_figures?.length&&!hasMath(split[0])&&why.length>1&&why[0].length<70&&!/存疑|原卷|歧义/.test(why[0]))why.shift();
+ return `<div class="explain"><b>参考答案</b><div class="answerText">${richText(answer)}</div><div class="why">${richText(why.join('\n'))}</div>${pictureGroup(q.explanation_figures,'解析图')}${split[1]?`<small class="source">${ic('BookOpen',15)}${esc(split[1])}</small>`:''}</div>${lessonHTML(q)}`
 }
 // Formatting is display-only. Grading, saved drafts and duplicate detection use the original strings.
 const hasMath=value=>/\\[([]|\$/.test(value||'');
@@ -305,7 +305,7 @@ function questionInputs(q,r,seen){
   const label=q.description?.split(' · ')[1]||'';
   const formula=/[∗δ=⁴]/.test(q.correct_answer);
   return `${label?'<small class="orderhint">'+esc(label.replace('分组不限序','每两空一组，组内顺序不限'))+'</small>':''}
- <div class="fields">${Array.from({length:blanks(q)},(_,i)=>`<label class="inputrow ${r.flags?.length&&!r.manual?(r.flags[i]?'hit':'miss'):''}"><span>${q.blank_count?'第 '+(i+1)+' 空':'作答'}</span>${q.blank_count?`<input autocomplete="off" autocapitalize="off" spellcheck="false" class="blank" data-pos="${i}" value="${esc(vals[i]||'')}" placeholder="填写答案" ${seen?'readonly':''}>`:`<textarea class="blank" data-pos="0" placeholder="写下你的答案" ${seen?'readonly':''}>${esc(vals[0]||'')}</textarea>`}${r.flags?.length&&!r.manual?ic(r.flags[i]?'Check':'X',17):''}</label>`).join('')}</div>
+ <div class="fields">${Array.from({length:blanks(q)},(_,i)=>`<label class="inputrow ${r.flags?.length&&!r.manual?(r.flags[i]?'hit':'miss'):''}"><span>${q.blank_count?'第 '+(i+1)+' 空':'作答'}</span>${q.blank_count?`<input autocomplete="off" autocapitalize="off" spellcheck="false" class="blank" data-pos="${i}" value="${esc(vals[i]||'')}" placeholder="填写答案" ${seen?'readonly':''}>`:`<textarea class="blank" data-pos="0" placeholder="写下要点，提交后对照答案自评" ${seen?'readonly':''}>${esc(vals[0]||'')}</textarea>`}${r.flags?.length&&!r.manual?ic(r.flags[i]?'Check':'X',17):''}</label>`).join('')}</div>
  ${!seen&&formula?'<div class="symbols">'+['δ','ω','τ','²','⁴','−','+','∗','(',')','='].map(c=>button('symbol:'+c,c,null,'small')).join('')+'</div>':''}`;
  }
  const chosen=r.done?(r.userAns||'').split(''):r.draft;
@@ -326,7 +326,7 @@ function renderQuiz(){
  main.innerHTML=`<div class="quizbar">${button('leave',isStudy()?'返回':'暂停练习','ArrowLeft','link muted')}<span class="runname">${esc(run.name)}</span><span class="grow"></span>${!isStudy()?'<button id="saveState" class="hint" data-do="save">'+(run.id?'进度已保存':'')+'</button>':''}${ic('Timer',17)} <span id="timer">${watch()}</span>${button('sheet','答题卡','ListChecks','outline small sheetToggle')}</div>
  <div class="quizgrid"><article class="card quiz"><div class="qline"><span class="seq"><b>${run.at+1}</b> / ${n}</span><span class="qtag">${esc(q.qtype)}</span><small>${esc(meta(q))}${q.score?'　'+q.score+' 分':''}</small><span class="grow"></span>${tool('flag',r.marked?'取消标记':'标记待复习','Flag',r.marked?'flagged':'')}</div>
  <div class="stem">${showStem(q)}</div>${figure(q)}<div id="inputs">${questionInputs(q,r,seen)}</div>
- ${seen?`<section class="feedback ${isStudy()?'read':r.isCorrect?'ok':'oops'}">${isStudy()?'':`<div class="verdict">${ic(r.isCorrect?'CheckCircle2':'CircleX')}<strong>${r.isCorrect?'回答正确':'回答有误'}${r.manual?'（自评）':''}</strong><span class="grow"></span>${button('correct',r.isCorrect?'标为错题':'我答对了',null,'small link')}</div>`}${analysisHTML(q,r)}</section>`:''}
+ ${seen?`<section class="feedback ${isStudy()?'read':r.isCorrect?'ok':'oops'}">${isStudy()?'':`<div class="verdict">${ic(r.isCorrect?'CheckCircle2':'CircleX')}<strong>${q.qtype==='简答题'&&!r.manual&&!r.isCorrect?'请对照答案自评，暂记为错题':r.isCorrect?'回答正确':'回答有误'}${r.manual?'（自评）':''}</strong><span class="grow"></span>${button('correct',r.isCorrect?'标为错题':'我答对了',null,'small link')}</div>`}${analysisHTML(q,r)}</section>`:''}
  <div class="quizfoot">${button('prev','上一题','ChevronLeft','outline',run.at===0?'disabled':'')}<span class="grow"></span>
  ${!seen?button('show','看答案',null,'muted link'):''}
  ${seen?button('next',next+ic('ArrowRight'),null,'primary'):button('submit','提交答案',null,'primary','id="submit"')}</div></article>
@@ -354,7 +354,7 @@ async function submit(reveal=false){
   const result=await api('submit','POST',{question_id:q.id,user_answer:ans,snapshot:q});
   Object.assign(row,{done:true,userAns:ans,correctAns:result.correct_answer,parts:result.display_parts,flags:result.blank_results,isCorrect:result.is_correct,record:result.record_id,archived:!!result.archived});
   renderQuiz();saveDirty=true;await syncSave();
-  const a=$('.feedback');if(a&&a.getBoundingClientRect().bottom>window.innerHeight-55)a.scrollIntoView({behavior:'instant',block:'center'})
+  const a=$('.feedback');if(a&&a.getBoundingClientRect().bottom>window.innerHeight-55)a.scrollIntoView({behavior:'instant',block:'start'})
  }finally{locked=false;updateSubmit()}
 }
 async function correct(){
@@ -405,7 +405,7 @@ function keyboard(e){
   }
   return
  }
- if(e.key==='Enter'&&e.target.closest('button,a'))return;
+ if(e.key==='Enter'&&e.target.closest('button,a,summary'))return;
  if(e.key==='Enter'){e.preventDefault();(rowNow().done?next():submit()).catch(x=>tell(x.message))}
  else if(e.key==='ArrowLeft')jump(run.at-1);
  else if(e.key==='ArrowRight')jump(run.at+1);

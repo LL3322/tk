@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; img-src 'self' data:; font-src data:; connect-src 'none'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self'; img-src 'self' data: blob:; font-src data:; connect-src 'none'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="stylesheet" href="./katex.min.css">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -22,10 +22,11 @@
 <script defer src="./icons.js"></script>
 <script defer src="./study.js"></script>
 <script defer src="./practice.js"></script>
+<script defer src="./reader.js"></script>
 <script defer src="./library.js"></script>
 </head>
 <body>
-<input id="openFile" type="file" accept=".json,application/json" hidden>
+<input id="openFile" type="file" accept=".json,.zip,application/json,application/zip" hidden>
 <header id="top"></header>
 <main id="main" tabindex="-1"><div class="empty">正在读取本机题库…</div></main>
 <dialog id="pop" aria-labelledby="popTitle"></dialog>

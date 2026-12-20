@@ -75,6 +75,9 @@ JSON 文件中公式命令的每一个反斜杠必须写成两个。例如 "cont
    option_figures = [[A图], [], [C图1, C图2]]
    explanation_figures = [解析图1]
 
+补充知识点
+如提供了教材或课件，在每道题的 explanation 中先解释本题，再按需增加可选的 lesson 字段，例如 "lesson":{"title":"知识点名称","sections":[["基本原理","说明概念和前提"],["如何应用","用例子解释步骤"],["容易混淆","说明易错处"]]}。每项是由小标题和正文组成的数组，最多 12 项。请实际填写这些内容，公式仍用上述格式。把提炼的讲解和逐字原文分开，只有能核实来源时才标出教材印刷页或课件章节及页码。不要编造引文、页码、course 或 refs。原页阅读功能由配套学习包提供，普通 JSON 无需这些字段。
+
 交付检查
 9. 重新读取生成的 JSON，核对题数、编号、选项与答案、填空数量和每题各位置的图数。逐图解码并确认可以打开，检查图文对应和清晰度。正确转义引号、反斜杠和换行。每个文件最多 10000 题且小于 64 MB，超出时按原顺序分卷，每卷是独立完整的题库。不要把示例题混入我的题库。`;
 
@@ -84,7 +87,7 @@ function conversionHelp(){
    <h2 id="convertTitle">${ic('Bot',21)}用 AI 转换题库</h2>
    ${button('copyPrompt','复制提示词','Copy','small copyPrompt')}
   </div>
-  <p>把提示词和试卷原文件一起发给 AI，下载 .json 文件后点「选择文件」导入。题干、选项和解析都支持数学公式和多张图片。</p>
+  <p>把提示词和试卷原文件一起发给 AI，下载 .json 文件后点「选择文件」导入。可一起提供教材和课件，让 AI 按知识点讲解。支持公式和图片。</p>
   <details class="promptDetails">
    <summary>${ic('ChevronDown',16)}<span class="promptShow">查看完整提示词</span><span class="promptHide">收起提示词</span></summary>
    <textarea readonly spellcheck="false" aria-label="题库转换提示词" rows="10">${esc(bankConversionPrompt)}</textarea>
@@ -114,7 +117,7 @@ async function copyPrompt(){
 
 function welcome(){
  main.innerHTML='<section class="banner onboard"><div class="billboard">'+readiness()+
- '<h1>开始你的练习</h1><p>选择本机的 JSON 题库。<br>题目和记录仅存于此浏览器。</p><div class="importOps">'+
+ '<h1>开始你的练习</h1><p>选择 JSON 题库或学习包 ZIP，无需解压。<br>题目和记录仅存于此浏览器。</p><div class="importOps">'+
  button('upload','选择文件','Folder','importMain')+button('restore','恢复备份','History','importOld')+
  '</div>'+pasteLink()+'</div><img class="machine" alt="" src="./scope.svg"></section>'+
  conversionHelp()+
@@ -130,12 +133,13 @@ function settings(){
  '<h3>题库与答题记录</h3><p>仅保存在当前设备的这个浏览器中。换设备、换浏览器或清除网站数据前，请先导出备份。请勿使用无痕窗口保存进度。</p>'+
  '<div class="actions saveOps">'+button('backup','导出备份','Download','primary',banks.length||sessions.length?'':'disabled')+button('restore','恢复备份','History','outline')+'</div>'+pasteLink(true)+
  (banks.length?'<div class="mergeEntry">'+button('merge','合并进度','History','outline small')+'<span>从旧备份补入记录，保留本机题库。</span></div>':'')+
+  '<h3>教材与课件</h3><p>从题库管理选择配套学习包 ZIP，可离线读原页。备份包含题目、讲解和练习记录，不含教材与课件。换设备后可先恢复备份，再选择同一个学习包。</p>'+button('shelf','打开本机书架','BookOpen','link small')+
  '<h3>添加到手机桌面</h3><p>iPhone 用 Safari 打开，点分享，再选“添加到主屏幕”。安卓可在浏览器菜单里选择“安装应用”或“添加到主屏幕”。请从桌面图标打开后再导入。</p>'+
  '<h3>离线练习</h3><p>首次请联网打开，等上方提示“已可离线使用”。浏览器可能在空间不足时清理数据，请保留题库文件和最近的备份。</p>'+
  button('format','查看题库格式','FileText','link small')+'</div>')
 }
 function bankFormat(){
- modal('导入题库','<p>选择手机题库文件（.json）。完整备份可通过“恢复备份”导入。</p><p>也可按以下结构制作题库。</p><pre class="example">'+esc(JSON.stringify({
+ modal('导入题库','<p>选择题库（.json）或配套学习包（.zip，无需解压）。完整备份可通过“恢复备份”导入。</p><p>也可按以下结构制作题库。</p><pre class="example">'+esc(JSON.stringify({
   format:'tk.bank',version:1,name:'练习',questions:[{number:1,scope:'第一组',qtype:'单选题',content:'示例题干',figures:[],options:['选项一','选项二'],option_figures:[[],[]],correct_answer:'A',explanation:'示例解析',explanation_figures:[]}]
  },null,2))+'</pre><p>多选答案写 AC。填空用 ____ 标记，多个空用 | 分隔，同义答案用 ~ 分隔。允许换序时在 description 中写“顺序不限”。</p>'+
  '<p>公式用 $...$ 包围，独占一行用 $$...$$。例如在 JSON 文件中写 "$\\\\frac{x_{1}}{2}$"。填空标记放在公式外，填空答案保留普通文字或数字。</p>'+
@@ -162,7 +166,7 @@ async function chooseFile(restore=false){
   if(navigator.userActivation?.isActive)return chooseWithInput(restore);
   // Some browsers consume the tap even when they cannot open the document picker.
   await closeImportDialog();
-  modal('选择文件','<p>无法直接打开文件管理器，可以改用浏览器的菜单选择 .json 文件。</p><div class="foot">'+
+  modal('选择文件','<p>无法直接打开文件管理器，可以改用浏览器的菜单选择题库或学习包文件。</p><div class="foot">'+
    button('close','取消',null,'outline')+button(restore==='merge'?'pickMerge':restore?'pickBackup':'pickBank','继续选文件','Folder','primary')+'</div>');
   return
  }
@@ -172,7 +176,7 @@ function chooseWithInput(restore=false){
  const input=document.getElementById('openFile');
  // Some mobile pickers offer only media for a JSON filter. Validate the contents after selection.
  if(mobilePicker())input.removeAttribute('accept');
- else input.accept='.json,application/json';
+ else input.accept=restore?'.json,application/json':'.json,.zip,application/json,application/zip';
  input.value='';
  input.onchange=()=>importFile(input.files[0],restore);
  input.click()
@@ -212,10 +216,15 @@ async function pasteJSON(restore=false){
 async function importFile(file,restore=false,error=null){
  if(!file)return;
  try{
-  if(/^(image|video|audio)\//i.test(file.type))throw Error('请选择 .json 文件。如果只能选照片或视频，可以改用粘贴导入。');
-  if(file.size>64*1024*1024)throw Error('文件过大，请选择小于 64 MB 的文件。');
-  let data;
-  try{data=JSON.parse((await file.text()).replace(/^\uFEFF/,''))}catch{throw Error(error?'无法解析 JSON，请检查是否复制了完整内容，去掉多余的说明文字。':'文件无法读取，请选择 JSON 格式的题库或备份。')}
+  if(/^(image|video|audio)\//i.test(file.type))throw Error('请选择题库 JSON 或配套学习包 ZIP。');
+  let data,media;
+  if(/\.zip$/i.test(file.name)||file.type==='application/zip'||(!error&&file.slice&&await file.slice(0,2).text()==='PK')){
+   if(restore)throw Error('请在「题库管理」中选择学习包。恢复备份和合并进度请使用备份 JSON。');
+   ({data,media}=await unpackCourse(file))
+  }else{
+   if(file.size>64*1024*1024)throw Error('JSON 文件过大，请选择小于 64 MB 的文件。');
+   try{data=JSON.parse((await file.text()).replace(/^\uFEFF/,''))}catch{throw Error(error?'无法解析 JSON，请检查是否复制了完整内容，去掉多余的说明文字。':'文件无法读取，请选择 JSON 格式的题库或备份。')}
+  }
   let msg;
   if(screen==='quiz'&&!isStudy()&&(saveDirty||run?.id)){
    await syncSave();if(saveDirty)throw Error('练习还没有保存，请保存后再试。')
@@ -237,10 +246,11 @@ async function importFile(file,restore=false,error=null){
     await libraryStore.restore(clean);selection=[];localStorage.removeItem('tk.bank');msg='已恢复备份和练习记录';
    }
   }else{
-   const result=await libraryStore.install(data,rows=>mergePreview(rows,'bank'));
+   const result=await libraryStore.install(data,rows=>mergePreview(rows,'bank'),media);
    if(!result)return;
    selection=[result.id];localStorage.setItem('tk.bank',result.id);
    msg=result.updated?'已保留进度，新增 '+result.added+' 题，共 '+result.count+' 题':result.duplicate?'题库已存在，保留原有进度':'已导入 '+result.count+' 道题';
+   if(media)msg+='，教材与课件已保存';
   }
   if(pop.open)pop.close();
   await refresh();setDefaults();history.replaceState({},'','./');home();tell(msg)

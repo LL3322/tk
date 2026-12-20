@@ -72,7 +72,7 @@ function home(){
  const papers=ys.length>0&&ys.every(y=>/^[12]\d{3}/.test(y));
  const unfinished=sessions.find(s=>!s.is_complete&&s.name.startsWith(shortTitle(name)+' · '));
  main.innerHTML=`<section class="banner">
- <div class="billboard">${button('banks','切换题库 '+ic('ChevronDown',15),'LibraryBig','switch')}
+ <div class="billboard"><div class="bankTools">${button('banks','切换题库 '+ic('ChevronDown',15),'LibraryBig','switch')}${button('shelf','教材与课件','BookOpen','switch')}</div>
  <h1>${esc(shortTitle(name))}</h1>
  <p>${papers?ys.length+' 套试卷　':'共 '+ys.length+' 个范围　'}${arr.length} 道题</p>
  <div class="master">${pctbar(done,arr.length)}<span>已练 <b>${done}</b> / ${arr.length}</span><span>${done?'答对 '+ok+' 题':'尚未开始'}</span>${readiness()}</div></div>
@@ -152,7 +152,7 @@ async function dispatch(e){
 }
 document.addEventListener('click',dispatch);
 document.addEventListener('keydown',e=>{
- if(pop.open)return;
+ if(pop.open||document.querySelector('#reader[open],#courseBusy[open]'))return;
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&screen!=='quiz'&&banks.length>0){e.preventDefault();eventMap.search();return}
  if(screen==='quiz')keyboard(e)
 });

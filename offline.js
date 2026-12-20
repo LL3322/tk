@@ -22,7 +22,7 @@ const libraryStore=(()=>{
    req.onsuccess=()=>{
     try{
      const state=req.result||fresh();
-     value=fn(state);
+     value=fn(state,store);
      if(write)store.put(state,'v1')
     }catch(e){reject(e);tx.abort()}
    };
@@ -67,6 +67,38 @@ const libraryStore=(()=>{
    }
   }
  }
+ function courseId(value){
+  need(/^[a-z0-9_-]{1,80}$/i.test(str(value,80)),'学习包标识无效。');return value
+ }
+ function lesson(raw){
+  const sections=list(raw.sections,12).map(pair=>{
+   need(list(pair,2).length===2&&str(pair[1],6000).trim(),'知识点讲解格式不正确。');
+   return [label(pair[0]),pair[1]]
+  });
+  need(sections.length,'知识点讲解不能为空。');
+  const data={title:label(raw.title),sections};
+  if(raw.refs?.length){
+   data.course=courseId(raw.course);
+   data.refs=list(raw.refs,16).map(ref=>{
+    const pages=list(ref.pages,30).map(n=>num(n));need(pages.length);
+    return {volume:courseId(ref.volume),label:label(ref.label),pages}
+   })
+  }
+  return data
+ }
+ async function readCourse(id,pages=false){
+  const db=await connect();
+  return new Promise((resolve,reject)=>{
+   const store=db.transaction('library','readonly').objectStore('library');
+   const req=id?store.get((pages?'media:':'index:')+courseId(id)):store.getAllKeys();
+   req.onsuccess=()=>resolve(id?req.result:req.result.filter(x=>typeof x==='string'&&x.startsWith('index:')).map(x=>x.slice(6)));
+   req.onerror=()=>reject(Error('无法读取本机学习包。'))
+  })
+ }
+ async function removeCourse(id){
+  courseId(id);
+  return transact(true,(s,store)=>{store.delete('index:'+id);store.delete('media:'+id)})
+ }
  function question(q){
   const {number,qtype,content,correct_answer,score=0}=q;
   need(['单选题','多选题','填空题','简答题','判断题'].includes(qtype),'不支持此题型。');
@@ -95,6 +127,7 @@ const libraryStore=(()=>{
   if(figures.length>1)item.figures=figures;
   if(option_figures.some(items=>items.length))item.option_figures=option_figures;
   if(explanation_figures.length)item.explanation_figures=explanation_figures;
+  if(q.lesson!==undefined)item.lesson=lesson(q.lesson);
   return item
  }
  // Compare the material that affects grading. A sequence number alone is never identity.
@@ -179,14 +212,24 @@ const libraryStore=(()=>{
   validateBackup({format:'tk.backup',version:1,state:s});
   return {id,count:next.length,updated:true,added:to.items.length-pairs.size,retained:plan.done}
  }
- async function install(data,pick){
+ async function install(data,pick,media=null){
+  const commit=fn=>transact(true,(s,store)=>{
+   const value=fn(s);
+   if(media){
+    const id=courseId(media.index.id);
+    store.put(media.index,'index:'+id);
+    store.put(media.blob,'media:'+id)
+   }
+   return value
+  });
   need(data?.format==='tk.bank'&&data.version===1,'请选择 .json 手机题库或备份文件。');
   const name=label(data.name),qs=list(data.questions,10000).map(question);
   need(qs.length&&new Set(qs.map(q=>q.number)).size===qs.length,'题库为空或存在重复题号。');
   await checkPictures(qs);
   if(pick){
    const prior=await transact(false,s=>s);
-   const dup=sameBank(prior,qs);if(dup)return dup;
+   const dup=sameBank(prior,qs);
+   if(dup)return media?commit(s=>{unchanged(s,prior);return dup}):dup;
    const file=banksByContent({banks:[{id:1,name}],questions:qs.map(q=>({id:q.number,...q,subject_id:1})),results:[]});
    const rows=candidates(banksByContent(prior),file).filter(x=>!x.ambiguous);
    if(rows.length){
@@ -194,11 +237,11 @@ const libraryStore=(()=>{
     if(!choice)return;
     if(choice!=='new'){
      need(rows.includes(choice));
-     return transact(true,s=>{unchanged(s,prior);return updateBank(s,choice)})
+     return commit(s=>{unchanged(s,prior);return updateBank(s,choice)})
     }
    }
   }
-  return transact(true,s=>{
+  return commit(s=>{
    const duplicate=sameBank(s,qs);if(duplicate)return duplicate;
    let title=name,n=2;
    while(s.banks.some(b=>b.name===title))title=name.slice(0,235)+' ('+(n++)+')';
@@ -433,6 +476,7 @@ const libraryStore=(()=>{
   throw Error('操作未完成，请刷新后重试。')
  }
  return {
+  readCourse,removeCourse,
   api:(path,method='GET',data)=>transact(method!=='GET',s=>route(s,path,method,data)),
   summary:()=>transact(false,s=>['groups','overview','sessions'].map(path=>route(s,path,'GET'))),
   backup:()=>transact(false,state=>({format:'tk.backup',version:1,created:new Date().toISOString(),state})),
