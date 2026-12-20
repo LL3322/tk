@@ -5,7 +5,20 @@ const countRight=()=>run.rows.filter(r=>r.done&&r.isCorrect).length;
 const countDone=()=>run.rows.filter(r=>r.done).length;
 const isStudy=()=>run.mode==='背题';
 const isText=q=>!!q.blank_count||/填空|简答/.test(q.qtype);
-const digitOptions=q=>/单选|多选|选择/.test(q.qtype)?'ABCD'.slice(0,q.options.length):'';
+const digitKeys='1234567890';
+function digitOptions(q){
+ if(isText(q)||!/单选|多选|选择/.test(q.qtype))return [];
+ // Keep the original option positions, including image-only choices.
+ return (q.options||[]).slice(0,digitKeys.length).map((_,i)=>hasChoice(q,i)?String.fromCharCode(65+i):'')
+}
+function choiceShortcutHint(q){
+ const letters=digitOptions(q);
+ if(!letters.length)return '字母键选择选项';
+ const digits=letters.slice(0,9);
+ const range=digits.every(Boolean)?`1–${digits.length} 选 A–${digits.at(-1)}`:
+  digits.map((letter,i)=>letter?`${digitKeys[i]} 选 ${letter}`:'').filter(Boolean).join('，');
+ return range+(letters[9]?'，0 选 J':'')+'，也可按字母键'
+}
 function blanks(q){return q.blank_count||1}
 function humanAnswer(q,key,parts){
  if(parts?.length)return parts.join('、');
@@ -320,9 +333,8 @@ function renderQuiz(){
  if(isStudy())r.done=true;
  const done=countDone(),n=run.rows.length,last=run.at===n-1;
  const firstMiss=run.rows.findIndex(a=>!a.done);
- const digits=digitOptions(q);
- const choiceHint=digits?`1–${digits.length} 选 A–${digits.at(-1)}，也可按字母键`:'字母键选择选项';
- const inputHint=isText(q)?(q.blank_count?'Tab 切换输入框　 Enter 切换或提交':'Enter 换行'):choiceHint+'　 Enter 提交';
+ const inputHint=isText(q)?(q.blank_count?'Tab 切换输入框　 Enter 切换或提交':'Enter 换行'):choiceShortcutHint(q)+'　 Enter 提交';
+ const flagKey=hasChoice(q,5)?'Shift + F':'F';
  const next=done===n&&seen&&!isStudy()?'查看结果':last?(firstMiss>=0?'回到未做题':'完成'):'下一题';
  main.innerHTML=`<div class="quizbar">${button('leave',isStudy()?'返回':'暂停练习','ArrowLeft','link muted')}<span class="runname">${esc(run.name)}</span><span class="grow"></span>${!isStudy()?'<button id="saveState" class="hint" data-do="save">'+(run.id?'进度已保存':'')+'</button>':''}${ic('Timer',17)} <span id="timer">${watch()}</span>${button('sheet','答题卡','ListChecks','outline small sheetToggle')}</div>
  <div class="quizgrid"><article class="card quiz"><div class="qline"><span class="seq"><b>${run.at+1}</b> / ${n}</span><span class="qtag">${esc(q.qtype)}</span><small>${esc(meta(q))}${q.score?'　'+q.score+' 分':''}</small><span class="grow"></span>${tool('flag',r.marked?'取消标记':'标记待复习','Flag',r.marked?'flagged':'')}</div>
@@ -332,7 +344,7 @@ function renderQuiz(){
  ${!seen?button('show','看答案',null,'muted link','aria-keyshortcuts="Control+Enter" title="看答案 (Ctrl + Enter)"'):''}
  ${seen?button('next',next+ic('ArrowRight'),null,'primary'):button('submit','提交答案',null,'primary','id="submit"')}</div></article>
  <aside class="card sheet">${sheet()}</aside></div>
- <div class="shortcuts">${ic('Keyboard',16)}${seen?'Enter 继续':inputHint+'　 Ctrl + Enter 看答案'}　 ← → 切题　 F 标记</div>`;
+  <div class="shortcuts">${ic('Keyboard',16)}${seen?'Enter 继续':inputHint+'　 Ctrl + Enter 看答案'}　 ← → 切题　 ${flagKey} 标记</div>`;
  updateSubmit();window.scrollTo({top:0,behavior:'instant'});
  if($('.box.current')){const grid=$('.squares'),b=$('.box.current');grid.scrollTop=Math.max(0,b.offsetTop-grid.offsetTop-100)}
 }
@@ -426,11 +438,11 @@ function keyboard(e){
  if(e.key==='Enter'){e.preventDefault();(rowNow().done?next():submit()).catch(x=>tell(x.message))}
  else if(e.key==='ArrowLeft')jump(run.at-1);
  else if(e.key==='ArrowRight')jump(run.at+1);
- else if(/^[1-4]$/.test(e.key)){
-  const letter=digitOptions(rowNow().question)[Number(e.key)-1];
+ else if(/^[0-9]$/.test(e.key)){
+  const letter=digitOptions(rowNow().question)[digitKeys.indexOf(e.key)];
   if(letter)selectOption(letter)
  }
- else if(e.key.toUpperCase()==='F'&&!rowNow().question.options?.[5])eventMap.flag();
+ else if(e.key.toUpperCase()==='F'&&(e.shiftKey||!hasChoice(rowNow().question,5)))eventMap.flag();
  else if(/^[a-o]$/i.test(e.key))selectOption(e.key.toUpperCase())
 }
 Object.assign(eventMap,{resume:id=>resume(+id),select:selectOption,submit:()=>submit(),show:()=>submit(true),correct,save:syncSave,leave:pause,
