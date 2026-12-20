@@ -23,6 +23,66 @@ function choiceKey(text,options,type){
  if(i>=0)return String.fromCharCode(65+i);
  return /^([A-O])(?:[.、\s]|$)/.exec(s)?.[1]||s
 }
+function isSubjective(q){return /简答|分析/.test(q.qtype)}
+function answerPoints(q){
+ if(!isSubjective(q))return [];
+ const given=Array.isArray(q.points)?q.points.filter(p=>typeof p==='string'&&p.trim()):[];
+ if(given.length)return given;
+ // Keep LaTeX expressions intact, including matrix rows and punctuation inside math.
+ const answer=String(q.correct_answer||'').trim();
+ if(answer.includes('\0'))return [answer];
+ const numbered=/^(?:[（(]1[)）]|1、|①)/.test(answer);
+ const parts=answer.split(/(\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|\$\$[\s\S]*?\$\$|\$[^\n$]+\$)/g)
+  .map((s,i)=>{
+   if(i%2)return s;
+   const text=s.replace(/[；;\r\n]+/g,'\0').replace(/。/g,'。\0');
+   return numbered?text.replace(/([①-⑳]|[（(]\d{1,2}[)）]|\d{1,2}、)/g,'\0$1'):text
+  }).join('').split('\0').map(s=>s.trim()).filter(Boolean);
+ return parts.length>1&&parts.length<=80?parts:[answer]
+}
+function pointScore(q,checks,max=q.score||100){
+ const points=answerPoints(q);
+ const right=points.filter((_,i)=>checks?.[i]===true).length;
+ return points.length?Math.round(100*max*right/points.length)/100:0
+}
+
+// All graded and stored letters refer to the source options. Only the presentation changes.
+function orderedChoices(q,order){
+ const size=q.options?.length||0;
+ if(Array.isArray(order)&&order.length===size&&new Set(order).size===size&&
+    order.every(n=>Number.isInteger(n)&&n>=0&&n<size))return order;
+ return Array.from({length:size},(_,i)=>i)
+}
+function choiceOrder(q,shuffle=localStorage.getItem('tk.shuffle')==='1'){
+ const order=orderedChoices(q);
+ if(!shuffle||!/单选|多选|选择/.test(q.qtype)||order.length<2)return order;
+ const relative=/上述|以上|前述|上列|前[面一二三四五六七八九两\d]|后[面一二三四五六七八九两\d]项|全部[都均正确错误]|所有选项|(?:all|none|both)\s+of\s+the\s+above/i;
+ const combined=/(?:^|[^a-z])(?:[a-o]{2,15}|[a-o](?:\s*(?:[、，,。.;；\/+&和与及或至到~-]|and|or)\s*|\s+)[a-o])(?![a-z])|[a-o]\s*(?:选?项|均|都|正确|错误)|选项\s*[a-o]/i;
+ const depends=s=>combined.test(s.normalize('NFKC'));
+ if(depends(q.content||'')||q.options.some((s,i)=>{
+  const text=s.replace(/^[A-O][.、．]\s*/,'').trim();
+  return !text&&!q.option_figures?.[i]?.length||relative.test(text)||depends(text)||depends(s)
+ }))return order;
+ for(let i=order.length-1;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1));
+  [order[i],order[j]]=[order[j],order[i]]
+ }
+ if(order.every((v,i)=>v===i))order.push(order.shift());
+ return order
+}
+function originalLetter(letter,order){
+ const i=letter.charCodeAt(0)-65;
+ return String.fromCharCode(65+(order?.[i]??i))
+}
+function displayChoice(q,key,order){
+ const letters=choiceKey(String(key||''),q.options||[],q.qtype);
+ if(!/^[A-O]+$/.test(letters))return letters;
+ const indices=orderedChoices(q,order);
+ return [...letters].map(c=>{
+  const pos=indices.indexOf(c.charCodeAt(0)-65);
+  return pos<0?c:String.fromCharCode(65+pos)
+ }).sort().join('')
+}
 function evaluate(q,user){
  const type=q.qtype,description=q.description||'';
  let key=q.correct_answer.trim(),hits=[],display=[],ok=false;
@@ -53,7 +113,7 @@ function evaluate(q,user){
    for(const i of set)if(!hits[i])display[i]=targets[missed.shift()];
   }
   ok=!!parts.length&&parts.length===picked.length&&hits.every(Boolean)
- }else if(type.includes('简答'))ok=!!user.trim()&&synonyms(key).some(t=>canonical(t)===canonical(user));
+ }else if(isSubjective(q))ok=!!user.trim()&&synonyms(key).some(t=>canonical(t)===canonical(user));
  else{
   key=choiceKey(key,q.options||[],type);
   ok=!!key&&key===choiceKey(user,q.options||[],type)

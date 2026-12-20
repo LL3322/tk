@@ -14,6 +14,7 @@ const shortTitle = name => name;
 const meta=q=>[q.scope, q.description?.split(' · ')[0] || '第 '+q.number+' 题'].filter(Boolean).join('　');
 const titleOf=id=>banks.find(b=>b.id===id)?.name||'历史练习';
 const eventMap=Object.create(null);
+let learning={results:[],sessions:[]};
 let banks=[],groups=[],total=[],sessions=[],screen='',tId,loaded=new Map();
 let selection=[],scopes=[],kinds=[],limit=10,mode='随机',scopeMode='全部',range=[1,100],order='new';
 function tell(msg){const t=$('#toast');t.textContent=msg;t.classList.add('shown');clearTimeout(tId);tId=setTimeout(()=>t.classList.remove('shown'),3200)}
@@ -42,14 +43,14 @@ function header(){
  const nav=[['home','BookOpen','开始练习','./'],['wrong','BookMarked','错题本','./#view=wrong'],['history','History','练习记录','./#view=history'],...[['manage','Folders','题库管理','./#view=manage']]];
  $('#top').innerHTML=`<div class="wrap head"><a class="brand" href="./"><img width="37" height="37" src="./mark.svg" alt="">题库练习</a>
  <nav>${nav.map(([v,g,t,h])=>`<a href="${h}" ${screen===v||screen==='quiz'&&v==='home'?'aria-current="page"':''}>${ic(g,18)}${t}${v==='wrong'&&total.some(x=>x.status==='wrong')?'<b>'+total.filter(x=>x.status==='wrong').length+'</b>':''}</a>`).join('')}</nav>
- <div class="helpers">${screen==='quiz'||!banks.length?'':tool('search','搜索题目 (Ctrl K)','Search')}${tool('theme','切换深浅模式',document.documentElement.dataset.theme==='dark'?'Sun':'Moon')}${tool('settings','设置','Settings')}</div></div>`;
+ <div class="helpers">${screen==='quiz'||screen==='exam'||!banks.length?'':tool('search','搜索题目 (Ctrl K)','Search')}${tool('theme','切换深浅模式',document.documentElement.dataset.theme==='dark'?'Sun':'Moon')}${tool('settings','设置','Settings')}</div></div>`;
 }
 async function refresh(){
- [groups,total,sessions]=await libraryStore.summary();
+ [groups,total,sessions,learning={results:[],sessions:[]}]=await libraryStore.summary();
  banks=groups.flatMap(g=>g.subjects);loaded.clear();
- const saved=Number(localStorage.getItem('tk.bank'));
- selection=selection.filter(id=>banks.some(b=>b.id===id));
- if(!selection.length&&banks.length){selection=[banks.find(b=>b.id===saved)?.id||banks[0].id]}
+ const saved=(localStorage.getItem('tk.bank')||'').split(',').map(Number);
+ selection=uniq(selection.length?selection:saved).filter(id=>banks.some(b=>b.id===id));
+ if(!selection.length&&banks.length)selection=[banks[0].id]
 }
 function bankItems(){return total.filter(q=>selection.includes(q.bank))}
 function setDefaults(){
@@ -63,21 +64,23 @@ function pickList(){
 const years=()=>uniq(bankItems().map(q=>q.scope));
 const scopeLabel = v => (v||'未分范围').replace(/^(\d{4})(春|秋|外发)?$/,(all,y,t)=>y+' 年'+(t==='外发'?'外发卷':t?t+'季':''));
 const qTypeLabel = v=>v.replace('项选择题','选题').replace(/题$/,'');
-const typeList=(items)=>uniq(items.map(x=>x.type)).sort((a,b)=>['单选题','多选题','填空题'].indexOf(a)-['单选题','多选题','填空题'].indexOf(b));
+const typeList=(items)=>uniq(items.map(x=>x.type)).sort((a,b)=>['单选题','多选题','判断题','填空题','简答题','分析题'].indexOf(a)-['单选题','多选题','判断题','填空题','简答题','分析题'].indexOf(b));
 function home(){
  screen='home';header();
  if(!banks.length)return welcome();
- const arr=bankItems(),done=arr.filter(x=>x.status!=='new').length,ok=arr.filter(x=>x.status==='right').length, ys=years();
+ const arr=bankItems(),done=arr.filter(x=>x.status!=='new').length,ok=arr.filter(x=>x.correct??x.status==='right').length, ys=years();
  const name=selection.length===1?titleOf(selection[0]):selection.length+' 个题库';
  const papers=ys.length>0&&ys.every(y=>/^[12]\d{3}/.test(y));
- const unfinished=sessions.find(s=>!s.is_complete&&s.name.startsWith(shortTitle(name)+' · '));
+ const unfinished=sessions.find(s=>!s.is_complete&&s.bankIds?.length&&s.bankIds.every(id=>selection.includes(id)));
+ const displayName=shortTitle(name).replace(/\s*[（(]\d+\s*题[）)]\s*$/,'').trim()||name;
  main.innerHTML=`<section class="banner">
  <div class="billboard"><div class="bankTools">${button('banks','切换题库 '+ic('ChevronDown',15),'LibraryBig','switch')}${button('shelf','教材与课件','BookOpen','switch')}</div>
- <h1>${esc(shortTitle(name))}</h1>
+ <h1 title="${esc(name)}">${esc(displayName)}</h1>
  <p>${papers?ys.length+' 套试卷　':'共 '+ys.length+' 个范围　'}${arr.length} 道题</p>
  <div class="master">${pctbar(done,arr.length)}<span>已练 <b>${done}</b> / ${arr.length}</span><span>${done?'答对 '+ok+' 题':'尚未开始'}</span>${readiness()}</div></div>
  <img class="machine" alt="" src="./scope.svg"></section>
- ${unfinished?`<div class="resume">${ic('History')}<div><strong>继续上次练习</strong>　${esc(unfinished.name.split(' · ').slice(1).join(' · '))}　 第 ${unfinished.current_index+1} / ${unfinished.total_count} 题</div>${button('resume:'+unfinished.id,'继续','Play','small primary')}</div>`:''}
+ ${unfinished?`<div class="resume">${ic('History')}<div><strong>继续上次练习</strong>　${esc(unfinished.name.startsWith(name+' · ')?unfinished.name.slice(name.length+3):unfinished.name)}　 第 ${unfinished.current_index+1} / ${unfinished.total_count} 题</div>${button('resume:'+unfinished.id,'继续','Play','small primary')}</div>`:''}
+ ${studyHub.today(arr)}
  <div class="columns"><section class="card papers"><div class="section-head"><h2>${papers?'历年试卷':'按范围练习'}</h2>${button('sort',order==='new'?'从新到旧':'从旧到新','ArrowUpDown','link muted small byOrder')}${button('toConfig','自选练习','SlidersHorizontal','link small jumpConfig')}</div>
  <div id="years"></div><div class="paperfoot">${button('allSeq','全部顺序练习','ListOrdered','link')}${button('search','题目检索','Search','link muted')}</div></section>
  <section class="card build" id="builder"><div class="section-head"><h2>自选练习</h2>${button('reset','重置','RotateCcw','link muted small')}</div><div id="config"></div></section></div>`;
@@ -95,7 +98,7 @@ function renderPapers(){
 }
 function renderConfig(){
  const types=typeList(bankItems());
- $('#config').innerHTML=`<div class="option"><label>范围</label>${button('scope',(scopes.length?esc(scopes.map(scopeLabel).join('、')):'全部试卷')+ic('ChevronDown',16),null,'drop')}</div>
+ $('#config').innerHTML=`<div class="option"><label>范围</label>${button('scope',(scopes.length?esc(scopes.map(scopeLabel).join('、')):'全部范围')+ic('ChevronDown',16),null,'drop')}</div>
  <div class="option"><label>题型</label><div class="chips">${choice('kind',-1,'全部',!kinds.length)}${types.map((v,i)=>choice('kind',i,qTypeLabel(v),kinds.includes(v))).join('')}</div></div>
  <div class="option"><label>筛选</label><div class="chips">${['全部','未做','错题','题号'].map(v=>choice('filter',v,v,scopeMode===v)).join('')}</div></div>
  ${scopeMode==='题号'?'<div class="option"><label>题号</label><div class="flex"><input aria-label="第几题开始" id="lo" type="number" min="1" value="'+range[0]+'"> 至 <input aria-label="最后一题" id="hi" type="number" min="1" value="'+range[1]+'"></div></div>':''}
@@ -114,12 +117,12 @@ function refreshStart(){
 function picker(bank){
  const values=bank?selection.slice():scopes.slice();
  const opts=bank?groups.flatMap(g=>g.subjects.map(b=>[b.id,b.name,g.name+'　'+b.question_count+' 题'])):years().map(v=>[v,scopeLabel(v),bankItems().filter(x=>x.scope===v).length+' 题']);
- modal(bank?'选择题库':'选择试卷',`<div class="checklist">${opts.map(([id,label,d],i)=>`<label><input type="checkbox" value="${i}" ${(values.includes(id)||(!bank&&!values.length))?'checked':''}><span>${esc(label)}</span><small>${esc(d)}</small></label>`).join('')}</div><div class="foot">${button('toggleAll','全选 / 清空',null,'link muted')}<span class="grow"></span>${button('acceptScope','确定',null,'primary')}</div>`);
+ modal(bank?'选择题库':'选择练习范围',`<div class="checklist">${opts.map(([id,label,d],i)=>`<label><input type="checkbox" value="${i}" ${(values.includes(id)||(!bank&&!values.length))?'checked':''}><span>${esc(label)}</span><small>${esc(d)}</small></label>`).join('')}</div><div class="foot">${button('toggleAll','全选 / 清空',null,'link muted')}<span class="grow"></span>${button('acceptScope','确定',null,'primary')}</div>`);
  eventMap.acceptScope=()=>{
   let ids=$$('.checklist :checked',pop).map(x=>opts[Number(x.value)][0]);
   if(!ids.length)return tell('请至少选择一项');
   pop.close();
-  if(bank){selection=ids;localStorage.setItem('tk.bank',selection[0]);setDefaults();home()}
+  if(bank){selection=ids;localStorage.setItem('tk.bank',selection.join(','));setDefaults();home()}
   else{scopes=ids.length===opts.length?[]:ids;renderConfig()}
  }
 }
@@ -132,7 +135,7 @@ async function launch(items,preset='顺序',size=0){
   const pick=(preset==='随机'?randomize(items):items).slice(0,size||items.length);
   const qs=await fetchItems(pick);
   if(qs.length!==pick.length)throw Error('题库已变更，请刷新后重试。');
-  const source=uniq(pick.map(x=>x.bank)),extent=uniq(qs.map(x=>x.scope));
+  const source=uniq(pick.map(x=>x.bank??x.subject_id)),extent=uniq(qs.map(x=>x.scope));
   const name=source.length===1?shortTitle(titleOf(source[0])):source.length+' 个题库';
   startQuiz(qs,name+' · '+(extent.length===1&&extent[0]?scopeLabel(extent[0])+' ':'')+preset+' '+qs.length+' 题',preset)
  }finally{launching=false}
@@ -153,7 +156,7 @@ async function dispatch(e){
 document.addEventListener('click',dispatch);
 document.addEventListener('keydown',e=>{
  if(pop.open||document.querySelector('#reader[open],#courseBusy[open]'))return;
- if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&screen!=='quiz'&&banks.length>0){e.preventDefault();eventMap.search();return}
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&screen!=='quiz'&&screen!=='exam'&&banks.length>0){e.preventDefault();eventMap.search();return}
  if(screen==='quiz')keyboard(e)
 });
 pop.addEventListener('click',e=>{if(e.target===pop&&!e.target.closest('.popbody')&&(e.clientX<pop.getBoundingClientRect().left||e.clientX>pop.getBoundingClientRect().right||e.clientY<pop.getBoundingClientRect().top||e.clientY>pop.getBoundingClientRect().bottom))pop.close()});
@@ -163,8 +166,11 @@ async function boot(){
  try{
   await refresh();setDefaults();
   const params=new URLSearchParams(location.hash.slice(1));
-  if(params.get('view')==='wrong')await wrongBook();
-  else if(params.get('view')==='history')historyPage();
+  if(await window.examProfile?.boot())return;
+  if(params.get('view')==='insights')studyHub.insights();
+  else if(params.get('view')==='notes')await studyHub.notebook();
+  else if(params.get('view')==='wrong')await wrongBook();
+  else if(['history','result'].includes(params.get('view')))historyPage();
   else if(params.has('resume')&&sessions.some(x=>x.id===Number(params.get('resume'))))await resume(+params.get('resume'));
   else if(params.get('view')==='manage')manager();
   else home()

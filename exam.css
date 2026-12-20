@@ -1,0 +1,78 @@
+/* Match the study view, including its dark theme, cards and answer controls. */
+.exPlan {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(300px,1fr);gap:22px;align-items:start}
+.exAside {position:sticky;top:20px}
+.exBank,.exNotes,.exMarkInfo {font-size:14px;color:var(--sub);overflow-wrap:anywhere;line-height:1.75}
+.exBank {margin:6px 0 18px}
+.exNotes {margin-top:14px}
+.exLine,.exGroup {display:grid;align-items:center;gap:15px;border-bottom:1px solid var(--edge);min-width:0;padding:12px 0}
+.exLine {grid-template-columns:minmax(100px,1.35fr) minmax(70px,1fr) minmax(84px,1fr) minmax(76px,.95fr);text-align:center}
+.exLine>span:first-child {text-align:left}
+.exLine small,.exGroup small,.exPending small {display:block}
+.exLine input[type=number],.exAside input[type=number] {padding:8px 5px;text-align:center;font-size:16px;line-height:1.4}
+.exLine input:disabled {opacity:.46;background:var(--soft)}
+.exAside input[type=number] {max-width:84px}
+.exHead {font-size:14px;margin-top:16px}
+.exHead,.exPer {color:var(--sub)}
+.exInvalid small,.exUrgent,.exMiss,#exIssues,.exInvalid>span:first-child {color:var(--red)}
+.exInvalid input[type=number] {border-color:var(--red)}
+.exHit {color:var(--good)}
+#exTotal {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:16px 0;margin-top:17px;border-top:1px solid var(--edge)}
+#exTotal strong,.exResult strong {font-size:32px;line-height:1.3;color:var(--link)}
+#exIssues:not(:empty) {margin-bottom:15px;line-height:1.7;font-size:14px}
+.exPending {display:flex;align-items:center;flex-wrap:wrap;gap:11px;margin-bottom:20px}
+.exPending>div {margin-right:auto}
+.exBar {position:sticky;top:0;z-index:3;background:var(--panel);padding:7px 0;flex-wrap:wrap}
+.exBar .btn.primary {padding:6px 12px}
+#exClock {font-size:17px;min-width:4ch}
+.exTake .sheet {top:64px}
+.key i.exAll {background:var(--blue)}
+.key i.exSome {background:linear-gradient(135deg,var(--blue) 50%,var(--edge) 50%)}
+.box.exAll {color:var(--link);background:var(--tint);border-color:var(--blue)}
+.box.exSome {color:var(--link);background:linear-gradient(135deg,var(--tint) 50%,var(--soft) 50%);border-color:var(--blue);border-style:dashed}
+.exGrading {max-width:840px;margin:0 auto}
+.exMarkInfo {margin-bottom:15px}
+.exYours {padding:13px 17px;margin:16px 0;background:var(--tint);border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}
+.exYours b {color:var(--link)}
+.exOptions {line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere}
+.exBlank {padding-block:4px}
+.exResult {margin:20px 0 10px;font-size:17px}
+.exResult strong {font-size:48px}
+.exReport .actions {margin:10px 0 5px;flex-wrap:wrap;justify-content:start}
+.exReport h3 {margin-top:24px}
+.exReport .exAside .outline {margin:20px 0 9px}
+.exGroup {grid-template-columns:85px minmax(36px,1fr) 55px minmax(106px,auto)}
+.exGroup>span:last-child,.exGroup>b {text-align:right}
+.exGroup .bar {height:9px}
+.exArchive .paper:last-of-type {border-bottom:0}
+@media(max-width:900px){
+ .exPlan {grid-template-columns:minmax(0,1fr);gap:16px}
+ .exAside {position:static}
+ .exReport .exAside {grid-row:1}
+ .exReport .exAside .btn {width:auto;display:inline-flex;margin:10px 12px 0 0}
+}
+@media(max-width:560px){
+ .exLine {grid-template-columns:minmax(66px,1fr) minmax(49px,.9fr) minmax(62px,.94fr) minmax(57px,.92fr);gap:7px;padding:9px 0}
+ .exHead,.exPer {font-size:12px}
+ .exLine input[type=number] {padding-inline:2px;appearance:textfield}
+ .exLine input::-webkit-inner-spin-button {appearance:none}
+ .exLine small,.exGroup small {font-size:11px}
+ .exPending>div {flex-basis:100%}
+ .exAside .exNotes,.exBank,.exMarkInfo,.exNotes {font-size:13px}
+ .exGroup {grid-template-columns:55px minmax(16px,1fr) 39px minmax(86px,auto);gap:8px;font-size:13px}
+ .exArchive .pageglyph,.exArchive .arrow,.exBar .hint {display:none}
+ .exArchive .papername b,.exArchive .paper strong {font-size:15px}
+ .exReport .actions {gap:8px}
+ .exReport .actions .btn {padding-inline:11px;font-size:14px}
+ .exResult {margin:8px 0}
+ .exResult strong {font-size:38px}
+ .exGrading .quizfoot b {font-size:13px;text-align:center}
+ .exTake .quizfoot {z-index:2}
+}
+@media(max-width:380px){
+ .exPlan .chip {padding-inline:5px;font-size:13px}
+ .exBar .btn .ico {display:none}
+ .exBar .btn.primary {padding-inline:9px}
+ .exLine {gap:4px}
+ .exGroup {gap:5px}
+ .exGrading .quizfoot .btn {padding-inline:7px;min-width:0}
+}

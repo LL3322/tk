@@ -1,0 +1,43 @@
+.studySettings,.settings label.masterySetting,#undoEntry:not([hidden]),.conflictHead,#conflictPages:not(:empty){
+ display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap
+}
+.studySettings{margin:14px 0}
+.studySettings .btn{flex:1 0 auto;min-height:43px;padding-inline:11px}
+.settings label.masterySetting{font-size:14px;font-weight:600;margin-bottom:5px}
+.masterySetting select{width:auto;max-width:100%;font-weight:400}
+.settings #masteryHint{font-size:13px;margin-top:0}
+#undoEntry{background:var(--soft);padding:12px 14px;border-radius:12px;font-size:14px}
+#undoEntry small,.mergeSide small{display:block;color:var(--sub);font-size:12px}
+#undoEntry .btn{min-height:40px}
+#mergeConflicts{scroll-margin-top:76px;margin-bottom:12px}
+.conflictHead{margin-bottom:8px}
+.conflictHead strong{color:var(--ink);font-size:16px}
+#chosenCount{font-size:13px;font-variant-numeric:tabular-nums}
+.differentOnly{display:flex;align-items:center;gap:8px;min-height:38px;cursor:pointer}
+.mergeQuestion{padding:14px 0;border-top:1px solid var(--edge);color:var(--ink);line-height:1.5}
+.mergeQuestionName{font-size:13px;color:var(--sub);margin-bottom:5px}
+.mergeQuestionName em{color:var(--amber);font-style:normal;margin-left:4px}
+.mergeQuestion summary{cursor:pointer}
+.mergeQuestion details[open] summary{font-size:0;color:var(--link)}
+.mergeQuestion details[open] summary::after{content:"收起题干";font-size:13px}
+.mergeSides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:10px}
+.mergeSide{display:flex;align-items:flex-start;gap:8px;border:1px solid var(--line);border-radius:11px;padding:10px 12px;cursor:pointer}
+.mergeSide:has(:checked){background:var(--tint);border-color:var(--link);color:var(--link)}
+.mergeSide input[type=radio]{width:17px;height:17px;flex:none;margin:2px 0 0;padding:0;accent-color:var(--blue)}
+#conflictPages:not(:empty){justify-content:center;margin:4px 0 15px}
+.mergeReview .mergeActions{position:sticky;bottom:0;padding:12px 0;background:var(--surface);border-top:1px solid var(--edge)}
+@media(max-width:540px){
+ .mergeSide{padding:9px 7px;gap:5px;font-size:13px}
+ .mergeSide input[type=radio]{width:15px;height:15px}
+ .mergeSides{gap:6px}
+ .mergeSide small{font-size:11.5px}
+ .mergeReview .mergeActions{display:flex;justify-content:space-between;gap:4px}
+ .mergeReview .mergeActions .btn{min-height:42px;font-size:14px;padding-inline:5px}
+ .mergeReview .mergeActions .btn.primary{padding-inline:12px}
+ .mergeReview .mergeActions .btn.link.muted:last-child{margin-left:0}
+}
+@media(max-width:355px){
+ .mergeSide{flex-direction:column}
+ .studySettings{gap:6px}
+ .studySettings .btn{padding-inline:7px}
+}

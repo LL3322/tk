@@ -54,11 +54,12 @@ const bankConversionPrompt = String.raw`请把我附上的试卷或题库（Word
 转换规则
 1. format 固定为 "tk.bank"，version 为数字 1，name 填实际题库名称。questions 是非空数组。每题必填 number、qtype、content、correct_answer。number 从 1 连续编号，整份文件不重复。题干和答案都是非空字符串。
 2. scope 填试卷年份、卷名或章节，description 记录原题号，tags 是知识点字符串，score 是非负数字，explanation 存原解析。name 和 scope 各不超过 256 个字符。没有的可选字段请省略，不填 null。
-3. qtype 只能是 "单选题"、"多选题"、"判断题"、"填空题" 或 "简答题"。单选题和多选题的 options 按原顺序放 2 至 15 个选项文本，不带字母前缀。纯图片选项写空字符串 ""，保留它在数组中的位置。单选题答案写 "B"，多选题写 "AC" 这样的连续大写字母，按选项顺序排列。判断题固定用 ["正确", "错误"]，对写 "A"，错写 "B"。
-4. 填空题每空用 ____ 标记，按顺序用 | 分隔各空答案，同一空的等价答案用 ~ 分隔。空数必须与答案组数一致，最多 80 空。仅当各空可互换时在 description 写“顺序不限”。简答题将完整参考答案写入 correct_answer。填空题和简答题的 options 都填 []。
+3. qtype 只能是 "单选题"、"多选题"、"判断题"、"填空题"、"简答题" 或 "分析题"。单选题和多选题的 options 按原顺序放 2 至 15 个选项文本，不带字母前缀。纯图片选项写空字符串 ""，保留它在数组中的位置。单选题答案写 "B"，多选题写 "AC" 这样的连续大写字母，按选项顺序排列。判断题固定用 ["正确", "错误"]，对写 "A"，错写 "B"。
+4. 填空题每空用 ____ 标记，按顺序用 | 分隔各空答案，同一空的等价答案用 ~ 分隔。空数必须与答案组数一致，最多 80 空。仅当各空可互换时在 description 写“顺序不限”。填空题、简答题和分析题的 options 都填 []。
+简答题和分析题将完整参考答案写入 correct_answer。可按原答案分出便于逐条自评的要点，写入可选字段 points，最多 80 个非空字符串。例如 "points":["明确假设条件","推导关系式","说明结论及适用范围"]。请用具体答案替换示例，不另造评分标准。不能可靠拆分时省略 points。
 
 数学公式的处理
-题干、选项、解析和简答题参考答案中的公式，请用 KaTeX 支持的 LaTeX 写法。行内公式用 $...$，独占一行用 $$...$$。准确保留分子、分母、上下标、根号、括号与单位。公式能清楚辨认时转写为数学式，电路图、波形图等仍保留原图。图中标注不要删掉。
+题干、选项、解析、参考答案和要点中的公式，请用 KaTeX 支持的 LaTeX 写法。行内公式用 $...$，独占一行用 $$...$$。准确保留分子、分母、上下标、根号、括号与单位。公式能清楚辨认时转写为数学式，电路图、波形图等仍保留原图。图中标注不要删掉。
 JSON 文件中公式命令的每一个反斜杠必须写成两个。例如 "content": "已知 $v_{0}=2$，求 $\\frac{v_{0}^{2}}{2}$。"。请用 JSON 序列化工具生成文件，重新读取后检查公式命令只剩一个反斜杠。不要用 HTML、外部链接或自定义宏。
 选择题和判断题的 correct_answer 只写字母。填空题的 ____ 放在公式外，correct_answer 用便于键盘输入的普通文字或数字，保留 | 和 ~ 的分隔规则，完整公式可写在 explanation 中。
 
@@ -68,7 +69,7 @@ JSON 文件中公式命令的每一个反斜杠必须写成两个。例如 "cont
 7. 每题有三个可选的图片字段，无图的字段可以省略。
    figures 是题干图片的一维数组，按原顺序放一张或多张图。新文件不再填写旧字段 figure。
    option_figures 是二维数组，外层长度必须和 options 相同。第一个子数组放 A 的图，第二个放 B 的图，依此类推。无图的选项必须保留 []，有图有文字时两者都要保留。任何选项都不能同时缺文字和图片。
-   explanation_figures 是解析图片的一维数组，按原顺序放参考答案、解题步骤或解析中的图片，只在查看答案时显示。若简答题的原答案全是图片，可将 correct_answer 写成“见解析图”并附上原答案图。
+   explanation_figures 是解析图片的一维数组，按原顺序放参考答案、解题步骤或解析中的图片，只在查看答案时显示。若简答题或分析题的原答案全是图片，可将 correct_answer 写成“见解析图”并附上原答案图。
 8. 例如某题题干两张图，A 只有一张图，B 只有文字，C 有文字和两张图，解析一张图。构建时应使用下面的对应关系。图名均为程序变量，输出 JSON 时必须替换成实际图片字符串。
    figures = [题图1, 题图2]
    options = ["", "B的原文", "C的原文"]
@@ -138,20 +139,53 @@ function progressEntry(){
  button('pasteProgress','粘贴进度','ClipboardList',isWeChat()||!banks.length?'outline':'primary',banks.length?'':'disabled')+'</div></section>'
 }
 function settings(){
- modal('设置与备份','<div class="settings">'+readiness()+progressEntry()+
- '<h3>文件备份</h3><p>题库和答题记录仅保存在当前浏览器。清除数据前请导出备份，勿用无痕窗口保存进度。</p>'+
- '<div class="actions saveOps">'+button('backup','导出备份','Download','outline',banks.length||sessions.length?'':'disabled')+button('restore','恢复备份','History','outline')+'</div>'+pasteLink(true)+
+ const goal=libraryStore.mastery();
+ modal('设置与备份','<div class="settings">'+readiness()+
+ '<div class="studySettings">'+button('preferences','学习计划与显示','SlidersHorizontal','outline small')+button('keySettings','快捷键','Settings','outline small')+'</div>'+
+ '<label class="masterySetting">错题掌握标准<select id="mastery">'+[1,2,3].map(n=>'<option value="'+n+'" '+(n===goal?'selected':'')+'>连续答对 '+n+' 次</option>').join('')+'</select></label>'+
+ '<p id="masteryHint" role="status">达标后自动移出错题本。手动移出会保留原来的对错记录。</p>'+
+ '<div id="undoEntry" hidden></div>'+progressEntry()+
+ '<h3>文件备份</h3><p>含题库、作答、笔记、收藏、阅读进度、设置和考试记录。文件包含个人信息，请妥善保管。</p>'+
+ '<div class="actions saveOps">'+button('backup','导出备份','Download','outline')+button('restore','恢复备份','History','outline')+'</div>'+pasteLink(true)+
  (banks.length?'<div class="mergeEntry">'+button('merge','合并进度','History','outline small')+'<span>从旧备份补入记录，保留本机题库。</span></div>':'')+
-  '<h3>教材与课件</h3><p>学习包 ZIP 含教材、课件原页。备份 JSON 只带题目、题内配图、解析、原页索引和练习记录，文件更小。本机已保存的原页仍可阅读。换浏览器后，先恢复备份，再到「题库管理」选择原 ZIP 补齐原页。</p>'+button('shelf','打开本机书架','BookOpen','link small')+
+ '<h3>教材与课件</h3><p>备份包含题内配图和原页索引。本机已保存的原页仍可阅读。换浏览器后，先恢复备份，再到「题库管理」选择原 ZIP 补齐原页。</p>'+button('shelf','打开本机书架','BookOpen','link small')+
  '<h3>添加到手机桌面</h3><p>iPhone 用 Safari 打开，点分享，再选“添加到主屏幕”。安卓可在浏览器菜单里选择“安装应用”或“添加到主屏幕”。请从桌面图标打开后再导入。</p>'+
  '<h3>离线练习</h3><p>首次请联网打开，等上方提示“已可离线使用”。浏览器可能在空间不足时清理数据，请保留题库文件和最近的备份。</p>'+
  button('format','查看题库格式','FileText','link small')+'</div>')
+ const select=$('#mastery'),hint=$('#masteryHint'),slot=$('#undoEntry');
+ select.onchange=async()=>{
+  try{
+   localStorage.setItem('tk.mastery',select.value);
+   await refresh();
+   hint.textContent='已更新。错题本还有 '+total.filter(q=>q.status==='wrong').length+' 题待巩固。';
+   if(screen==='home')home();
+   else if(screen==='wrong')await wrongBook();
+   else header()
+  }catch(e){select.value=String(libraryStore.mastery());hint.textContent='更新失败，'+e.message}
+ };
+ libraryStore.undoInfo().then(info=>{
+  if(!info||!slot.isConnected)return;
+  slot.hidden=false;
+  slot.innerHTML='<div><strong>上次'+esc(info.action)+'</strong><small>'+esc(new Date(info.at).toLocaleString())+'</small></div>'+
+   button('undoImport:'+info.at,'撤销','RotateCcw','outline small')
+ }).catch(e=>{slot.hidden=false;slot.textContent=e.message})
+}
+async function undoImport(at){
+ await closeImportDialog();
+ const info=await libraryStore.undoInfo();
+ if(!info||info.at!==Number(at))return tell('撤销记录已变化，请重新打开设置');
+ await saveForTransfer();
+ if(!await ask('撤销'+info.action,'将回到 '+new Date(info.at).toLocaleString()+' 操作前的状态。之后新增的练习、笔记和设置也会被替换，建议先导出当前备份。','确认撤销',null,true))return;
+ await libraryStore.undo(info.at);window.examProfile?.stop?.();
+ selection=[];clearInterval(timerRef);
+ await refresh();setDefaults();history.replaceState({},'','./');home();tell('已撤销'+info.action)
 }
 function bankFormat(){
  modal('导入题库','<p>选择题库（.json）或配套学习包（.zip，无需解压）。完整备份可通过“恢复备份”导入。</p><p>也可按以下结构制作题库。</p><pre class="example">'+esc(JSON.stringify({
   format:'tk.bank',version:1,name:'练习',questions:[{number:1,scope:'第一组',qtype:'单选题',content:'示例题干',figures:[],options:['选项一','选项二'],option_figures:[[],[]],correct_answer:'A',explanation:'示例解析',explanation_figures:[]}]
  },null,2))+'</pre><p>多选答案写 AC。填空用 ____ 标记，多个空用 | 分隔，同义答案用 ~ 分隔。允许换序时在 description 中写“顺序不限”。</p>'+
  '<p>公式用 $...$ 包围，独占一行用 $$...$$。例如在 JSON 文件中写 "$\\\\frac{x_{1}}{2}$"。填空标记放在公式外，填空答案保留普通文字或数字。</p>'+
+ '<p>简答题和分析题用 correct_answer 存完整参考答案，options 填 []。可用 points 数组按顺序列出自评要点，最多 80 条非空文字。</p>'+
  '<p>题干图放在 figures，解析图放在 explanation_figures。选项图放在 option_figures，每个选项对应一个数组，无图用 []，纯图片选项在 options 中填空字符串。无图的字段可以省略，原来的 figure 单图仍可用。</p>'+
  '<p>每张图用完整的 PNG 或 JPEG 数据字符串，以 data:image/png;base64, 或 data:image/jpeg;base64, 开头，最多 8000000 个字符。点击图片可放大，点击选项字母或文字作答。</p>')
 }
@@ -235,9 +269,7 @@ async function importFile(file,restore=false,error=null){
    try{data=JSON.parse((await file.text()).replace(/^\uFEFF/,''))}catch{throw Error(error?'无法解析 JSON，请检查是否复制了完整内容，去掉多余的说明文字。':'文件无法读取，请选择 JSON 格式的题库或备份。')}
   }
   let msg;
-  if(screen==='quiz'&&!isStudy()&&(saveDirty||run?.id)){
-   await syncSave();if(saveDirty)throw Error('练习还没有保存，请保存后再试。')
-  }
+  await saveForTransfer();
   if(data?.format==='tk.backup'||restore){
    const clean=libraryStore.validateBackup(data);
    if(restore==='merge'||banks.length){
@@ -245,14 +277,16 @@ async function importFile(file,restore=false,error=null){
     if(!merged)return;
     if(merged!=='restore'){
      selection=[merged.id];localStorage.setItem('tk.bank',merged.id);
-     msg='已合并进度，新增 '+merged.added+' 次作答、'+merged.imported+' 份答卷'+(merged.extended?'，更新 '+merged.extended+' 份答卷':'')
+     msg='已合并进度，新增 '+merged.added+' 次作答、'+merged.imported+' 份答卷'+(merged.extended?'，更新 '+merged.extended+' 份答卷':'')+'。可在设置中撤销'
     }
    }
    if(!msg){
     await closeImportDialog();
-    const info='备份中有 '+clean.banks.length+' 个题库和 '+clean.sessions.length+' 条练习记录。恢复会替换当前浏览器中的全部题库和进度。';
+    const info='备份中有 '+clean.banks.length+' 个题库和 '+clean.sessions.length+' 份答卷。恢复会替换本机全部题库和进度。'+
+     (clean.profile?'个人笔记、收藏、设置和考试记录也会从备份恢复。':'旧备份不含个人资料，将保留本机设置和可匹配题目的资料。')+
+     '系统仅保留最近一次操作前的快照，可在设置中撤销。';
     if(!await ask('恢复备份',info,'确认恢复',null,true))return;
-    await libraryStore.restore(clean);selection=[];localStorage.removeItem('tk.bank');msg='已恢复备份和练习记录';
+    await libraryStore.restore(clean);selection=[];localStorage.removeItem('tk.bank');msg='已恢复备份，可在设置中撤销';
    }
   }else{
    const result=await libraryStore.install(data,rows=>mergePreview(rows,'bank'),media);
@@ -262,6 +296,7 @@ async function importFile(file,restore=false,error=null){
    if(media)msg+='，教材与课件已保存';
   }
   if(pop.open)pop.close();
+  clearInterval(timerRef);window.examProfile?.stop?.();
   await refresh();setDefaults();history.replaceState({},'','./');home();tell(msg)
  }catch(e){
   const message=e instanceof TypeError?'内容不完整，请检查题库或备份。':e.message;
@@ -276,8 +311,68 @@ function openMerge(){
  pickerHint()+'<div class="mergeActions">'+button('mergePick','选择旧备份','Folder','primary')+button('mergePaste','粘贴备份','ClipboardList','outline')+'</div></div>')
 }
 document.addEventListener('DOMContentLoaded',()=>{
- Object.assign(eventMap,{merge:openMerge,mergePick:()=>chooseFile('merge'),pickMerge:()=>chooseWithInput('merge'),mergePaste:()=>pasteJSON('merge')})
+ Object.assign(eventMap,{undoImport,merge:openMerge,mergePick:()=>chooseFile('merge'),pickMerge:()=>chooseWithInput('merge'),mergePaste:()=>pasteJSON('merge')})
 });
+function mountConflicts(plan,moving,selection){
+ const all=plan.conflicts(),different=all.filter(row=>row.differs);
+ const source=moving?'进度码':'备份',size=6;
+ const root=$('#mergeConflicts'),priority=$('#mergePriority');
+ const chosen=selection.choices;
+ priority.value=selection.priority;
+ root.innerHTML='<div class="conflictHead"><strong>逐题核对</strong><span id="chosenCount" role="status"></span></div>'+
+  (different.length&&different.length<all.length?'<label class="differentOnly"><input type="checkbox" checked>只看状态不同的 '+different.length+' 题</label>':'')+
+  '<div id="conflictRows"></div><div id="conflictPages"></div>';
+ const filter=$('.differentOnly input',root),list=$('#conflictRows'),pager=$('#conflictPages');
+ const selected=row=>chosen[row.qid]||'local';
+ const updateCount=()=>{
+  const count=all.filter(row=>selected(row)==='file').length;
+  $('#chosenCount').textContent='本机 '+(all.length-count)+' 题 · '+source+' '+count+' 题'
+ };
+ function side(row,where){
+  const record=row[where],name=where==='local'?'本机':source;
+  const status=record.status==='removed'?'已移出':record.status==='wrong'?(record.correct?'待巩固':'答错'):'答对';
+  const last=record.at?new Date(record.at).toLocaleString('zh-CN',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'无时间记录';
+  const detail=record.correct?'连对 '+record.streak+' 次':'最近答错';
+  return '<label class="mergeSide"><input type="radio" name="mergeQ'+row.qid+'" data-qid="'+row.qid+'" value="'+where+'" '+(selected(row)===where?'checked':'')+'>'+
+   '<span><b>'+name+' · '+status+'</b><small>'+detail+' / 共 '+record.attempts+' 次</small><small>'+esc(last)+'</small></span></label>'
+ }
+ let page=0;
+ function render(){
+  const rows=filter?.checked?different:all,total=Math.ceil(rows.length/size);
+  list.innerHTML=rows.slice(page*size,(page+1)*size).map(row=>{
+   const number=[row.scope,'第 '+row.number+' 题',row.qtype].filter(Boolean).join(' · ');
+   const text=row.content.trim(),short=text.length>90?text.slice(0,90)+'…':text;
+   const stem=text===short?'<div>'+esc(text)+'</div>':'<details><summary>'+esc(short)+'</summary>'+esc(text)+'</details>';
+   return '<div class="mergeQuestion" role="radiogroup" aria-label="'+esc(number)+'"><div class="mergeQuestionName">'+esc(number)+
+    (row.differs?' <em>状态不同</em>':'')+'</div>'+stem+'<div class="mergeSides">'+side(row,'local')+side(row,'file')+'</div></div>'
+  }).join('');
+  pager.innerHTML=total<2?'':'<button type="button" class="btn small outline" '+(!page?'disabled':'')+'>上一页</button><span>第 '+(page+1)+' / '+total+' 页</span>'+
+   '<button type="button" class="btn small outline" '+(page+1===total?'disabled':'')+'>下一页</button>';
+  if(total>1){
+   const turn=n=>{page+=n;render();root.scrollIntoView({block:'start'})};
+   pager.firstElementChild.onclick=()=>turn(-1);
+   pager.lastElementChild.onclick=()=>turn(1)
+  }
+  updateCount()
+ }
+ if(filter)filter.onchange=()=>{page=0;render()};
+ priority.onchange=()=>{
+  const value=selection.priority=priority.value;
+  for(const row of all){
+   const newer=row.file.at&&row.local.at&&row.file.at>row.local.at;
+   chosen[row.qid]=value==='recent'?(newer?'file':'local'):value
+  }
+  render()
+ };
+ list.onchange=e=>{
+  const input=e.target;
+  if(!input.matches('[data-qid]'))return;
+  chosen[input.dataset.qid]=input.value;
+  selection.priority=priority.value='custom';
+  updateCount()
+ };
+ render()
+}
 async function mergePreview(rows,kind,allowRestore=false){
  await closeImportDialog();
  const update=kind==='bank',moving=kind==='progress';
@@ -288,8 +383,9 @@ async function mergePreview(rows,kind,allowRestore=false){
  const alt=update?'<button class="btn outline" id="mergeAlt">另存为新题库</button>':
   allowRestore?'<button class="btn link muted" id="mergeAlt">改用完整恢复</button>':'';
  const actions=rows.length?'<button class="btn primary" id="mergeOK">'+(update?'保留进度更新':'确认合并')+'</button>':'';
- modal(update?'发现已有题目':'合并进度','<div class="mergeBox">'+pick+'<div id="mergeInfo" aria-live="polite"></div>'+
-  '<div class="mergeActions">'+actions+alt+button('close',rows.length?'取消':'关闭',null,'link muted')+'</div></div>');
+ const choices=new Map(rows.map(plan=>[plan,{priority:'local',choices:{}}]));
+ modal(update?'发现已有题目':'合并进度','<div class="mergeBox">'+pick+'<div id="mergeInfo"></div>'+
+  '<div class="mergeActions">'+actions+alt+button('close',rows.length?'取消':'关闭',null,'link muted')+'</div></div>',rows.some(r=>r.both)?'wide mergeReview':'');
  const selector=$('#mergePair'),info=$('#mergeInfo');
  const current=()=>rows[Number(selector?.value||0)];
  const metric=(n,t)=>'<div><b>'+n+'</b><span>'+t+'</span></div>';
@@ -309,12 +405,17 @@ async function mergePreview(rows,kind,allowRestore=false){
    body+='<div class="mergeTip">按内容匹配。选项顺序、题目配图或答案变了，会作为新题。要分开练习，可以另存为新题库。</div>'
   }else{
    body+='<div class="mergeStats">'+metric(count,'匹配题目')+metric(done-both,'补入已练')+metric(both,'两边已练')+'</div>'+
-    '<p>只把匹配题目的作答、错题和答卷标记合入本机，不替换题库。相同记录会去重。</p>';
+    '<p>合并匹配题目的作答和答卷，保留本机题库。相同记录会去重。'+
+     (current().hasProfile?'同时合并可匹配的个人资料，沿用本机设置。':'')+'</p>';
    if(left)body+='<p class="mergeWarning">'+(moving?'来源题库有 ':'备份中 ')+left+' 道题未匹配'+(ambiguous?'，其中 '+ambiguous+' 道重复题无法区分':'')+'。'+(moving?'已作答但未匹配 '+current().unmatchedDone+' 题。':'')+'未匹配的记录将跳过。</p>';
-   if(both)body+='<label class="mergeSelect">两边都做过时，当前对错和错题状态以哪边为准？<select id="mergePriority"><option value="local">以本机为准</option><option value="file">'+(moving?'以复制的进度为准':'以备份为准')+'</option></select></label>';
-   body+='<div class="mergeTip">本机其他题库和未匹配的进度保持原样。'+(both?'旧版记录缺少每次作答的时间，请按实际情况选择。':'')+'</div>'
+   if(both)body+='<label class="mergeSelect">两边都做过的题，以哪边的状态和连对次数为准？<select id="mergePriority">'+
+    '<option value="local">全部以本机为准</option><option value="file">'+(moving?'全部以进度码为准':'全部以备份为准')+'</option>'+
+    '<option value="recent">按最近时间，缺失或相同时保留本机</option><option value="custom" disabled>已逐题选择</option></select></label>'+
+    '<div id="mergeConflicts"></div><p>两边的不同作答均计入历史。重新批量选择会覆盖逐题选择。</p>';
   }
-  info.innerHTML=body
+  body+='<div class="mergeTip">操作前自动保存快照，可在设置中撤销。仅保留最近一次快照。</div>';
+  info.innerHTML=body;
+  if(!update&&both)mountConflicts(current(),moving,choices.get(current()))
  }
  if(selector)selector.onchange=show;
  show();
@@ -322,7 +423,11 @@ async function mergePreview(rows,kind,allowRestore=false){
   let answer=null;
   pop.addEventListener('close',()=>resolve(answer),{once:true});
   const ok=$('#mergeOK'),other=$('#mergeAlt');
-  if(ok)ok.onclick=()=>{answer=update?current():{plan:current(),preferFile:$('#mergePriority')?.value==='file'};pop.close()};
+  if(ok)ok.onclick=()=>{
+   const plan=current(),pref=choices.get(plan);
+   answer=update?plan:{plan,preferFile:pref.priority==='file',choices:pref.choices};
+   pop.close()
+  };
   if(other)other.onclick=()=>{answer=update?'new':'restore';pop.close()}
  })
 }
@@ -490,10 +595,10 @@ async function pasteProgress(){
    const merged=await libraryStore.mergeProgress(result.data,rows=>active()?mergePreview(rows,'progress'):null);
    if(!merged)return;
    selection=[merged.id];localStorage.setItem('tk.bank',merged.id);
-   clearInterval(timerRef);await refresh();setDefaults();history.replaceState({},'','./');home();
+   clearInterval(timerRef);window.examProfile?.stop?.();await refresh();setDefaults();history.replaceState({},'','./');home();
    modal('进度已合并','<div id="progressDone" class="movePanel"><strong class="moveName">'+esc(titleOf(merged.id))+'</strong>'+
     '<p>匹配 '+merged.matched+' 题，新增 '+merged.added+' 次作答、'+merged.imported+' 份答卷，更新 '+merged.extended+' 份答卷。</p>'+
-    '<p>请在「练习记录」和「错题本」核对。建议再导出一份文件备份。</p>'+button('close','完成',null,'primary moveFull')+'</div>')
+    '<p>请在「练习记录」和「错题本」核对。可在设置中撤销本次合并。</p>'+button('close','完成',null,'primary moveFull')+'</div>')
   }catch(e){
    if(active()){
     status.textContent='';error.textContent=e.message;box.focus();box.select()

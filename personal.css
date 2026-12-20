@@ -1,0 +1,139 @@
+/* Learning plan, focused practice, and annotations */
+:root[data-accent=teal]{--blue:#00746c;--link:#00685f;--tint:#e7f6f2;--panel:#f0f6f5;--ink:#103633}
+:root[data-accent=plum]{--blue:#7041b8;--link:#663aa9;--tint:#f3edff;--panel:#f6f4fa;--ink:#302147}
+:root[data-accent=teal][data-theme=dark]{--blue:#097b71;--link:#65e0cb;--tint:#174343;--surface:#112e32;--panel:#0b2126;--ink:#e5f8f6}
+:root[data-accent=plum][data-theme=dark]{--blue:#774abb;--link:#cbb2ff;--tint:#372957;--surface:#252039;--panel:#19172b;--ink:#f1e9ff}
+[data-accent=teal] .banner{background:linear-gradient(115deg,#073c46,#007d76)}
+[data-accent=plum] .banner{background:linear-gradient(115deg,#351861,#7345b4)}
+:is([data-accent=teal],[data-accent=plum]) .btn.primary:hover:not(:disabled){background:var(--blue);filter:brightness(.91)}
+:root[data-type]:not([data-type=""]) .stem{font-size:calc(21px * var(--study-zoom))}
+:root[data-type]:not([data-type=""]) :is(.optionbtn,.blank,.answerText,.lesson p,.why,.noteCopy,.stemsm,.pointText){font-size:calc(17px * var(--study-zoom))}
+:root[data-spacing]:not([data-spacing="0"]) :is(.stem,.optionbtn,.blank,.answerText,.lesson p,.why,.noteCopy,.stemsm,.pointText){line-height:var(--study-spacing)}
+.todayPlan{padding:0 27px;margin-top:18px}
+.planMain,.planLinks,.planLead h2,.planForm .shuffleSetting,.personalTools,.noteOps,.hubTools,.smartWrong,.topicRate,.topicLine,.statTotal,.studyGraph,.graphDay{display:flex;align-items:center}
+.planMain{gap:16px;padding:18px 0}
+.planLead{flex:1}
+.planLead h2{gap:13px;flex-wrap:wrap}
+.planLead h2 span{font-size:14px;color:var(--link)}
+.planLinks{gap:18px;margin-right:16px}
+.planWhy{color:var(--sub);font-size:14px;margin-top:3px}
+.dayDial{flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:conic-gradient(var(--good) var(--progress),var(--edge) 0);color:var(--link);position:relative}
+.dayDial:before{content:"";position:absolute;inset:4px;background:var(--surface);border-radius:50%}
+.dayDial .ico{position:relative}
+.hubTools{border-top:1px solid var(--edge);padding:7px 0;justify-content:space-between}
+.hubTools .btn{flex:1;border-radius:0;font-size:15px;font-weight:560;color:var(--ink);min-height:42px}
+.hubTools .ico{color:var(--link)}
+.hubTools .btn+.btn{border-left:1px solid var(--edge)}
+.planReason{padding:12px 0;border-top:1px solid var(--edge);overflow-wrap:anywhere}
+.planReason small,.topicLine small,.statTotal b,.planForm small{display:block}
+.planForm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.planForm label,.newFolder{font-size:14px;color:var(--sub)}
+.planForm .fullRow{grid-column:1/-1}
+.planForm input:not([type=checkbox]),.planForm select,.planForm small,#savedFolder,.newFolder input{margin-top:6px;color:var(--ink)}
+.planForm small{color:var(--muted)}
+.planForm .shuffleSetting{gap:8px;color:var(--ink)}
+.personalTools,.noteOps{gap:21px;margin-top:11px;flex-wrap:wrap}
+.personalTools .saved .ico,.noteOps .saved .ico,.readStar[aria-pressed=true] .ico{fill:currentColor}
+.newFolder{display:block;margin-top:17px}
+.noteRow{border-top:1px solid var(--edge);padding-top:18px;overflow-wrap:anywhere}
+.noteRow h3{margin-top:7px;font-size:16px}
+.noteCopy{padding:13px 16px;background:var(--soft);white-space:pre-wrap;border-left:3px solid var(--blue);margin-top:12px}
+.noteRow .entry summary{padding:10px 0 16px;color:var(--sub);font-size:14px}
+#folderSelect{max-width:40%}
+#folderSelect select{width:100%;max-width:100%}
+#noteActions{padding-bottom:10px}
+.smartWrong{gap:14px;margin-bottom:15px}
+.smartWrong>div{flex:1}
+.smartWrong select{width:auto}
+.smartWrong p,.topicPanel p{font-size:14px;margin-top:4px}
+.topicPanel{margin-top:18px;overflow-wrap:anywhere}
+.topicPanel .section-head,.entryops{flex-wrap:wrap}
+.topicPanel .search{max-width:500px;margin:16px 0}
+.topicLine{gap:25px;padding:15px 0;border-top:1px solid var(--edge)}
+.topicLine>div:first-child{flex:1;min-width:0}
+.topicLine .btn{min-width:110px}
+.topicRate{width:29%;gap:16px;color:var(--link)}
+.topicRate .bar{flex:1;height:8px}
+.topicRate b{min-width:45px;text-align:right}
+.topicActions{display:grid;gap:10px}
+.statTotal{gap:9%;padding:20px 0}
+.statTotal b{font-size:clamp(19px,3vw,27px)}
+.studyGraph{gap:10px;overflow:auto;align-items:flex-end;padding:8px 0;scrollbar-width:thin}
+.graphDay{flex:1;min-width:51px;flex-direction:column;font-size:13px;gap:5px}
+.graphTrack{display:flex;align-items:flex-end;height:100px;width:clamp(15px,3.1vw,33px);background:var(--soft);border-radius:6px;overflow:hidden}
+.graphTrack i,.graphNote i{display:inline-block;background:#e59a47;width:100%}
+.graphTrack i{display:flex;align-items:flex-end}
+.graphTrack i i,.graphNote i:first-child{background:var(--blue)}
+.graphNote i{width:10px;height:10px;border-radius:2px;margin-right:5px}
+.graphNote{font-size:13px;color:var(--sub);margin-top:16px}
+@media(max-width:850px){
+ .todayPlan{padding:0 18px}
+ .planMain{gap:10px}
+ .planLinks{gap:10px;margin-right:3px}
+ .planLinks .ico{display:none}
+}
+@media(max-width:700px){
+ .todayPlan{margin-top:13px;padding:0 15px}
+ .planMain{display:grid;grid-template-columns:auto 1fr auto;padding:14px 0 12px;gap:10px}
+ .planLead{grid-column:2/4}
+ .dayDial{width:43px;height:43px}
+ .planLead h2{font-size:17px;gap:10px}
+ .planLead h2 span,.planWhy{font-size:12px}
+ .planLinks{grid-column:1/3;justify-self:start;gap:10px}
+ .planMain>.btn{font-size:14px;min-height:39px;padding:8px 12px}
+ .hubTools .btn{flex-direction:column;gap:5px;font-size:13px;padding:5px 0;line-height:1.3}
+ .hubTools .btn+.btn{border:none}
+ .smartWrong{flex-wrap:wrap;gap:8px;padding:14px}
+ .smartWrong>div{flex:1 0 100%}
+ .smartWrong select{padding:7px 10px;font-size:14px}
+ .topicPanel .section-head{gap:10px}
+ .topicLine{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px}
+ .topicRate{grid-column:1;width:100%;font-size:13px;gap:2px}
+ .topicLine .btn{grid-column:2;grid-row:1/3;min-width:auto}
+ .topicLine small{font-size:12px}
+ .studyGraph{gap:4px}
+ .graphDay{min-width:42px}
+ .graphDay small,.graphDay strong{font-size:11px}
+ .personalTools,.noteOps{gap:13px}
+ .entryops{justify-content:flex-start}
+ :root[data-type]:not([data-type=""]) .stem{font-size:calc(18px * var(--study-zoom))}
+}
+@media(max-width:400px){
+ .planLinks,.planMain{gap:4px}
+ .planLinks .btn{font-size:12px}
+ .planMain>.btn{font-size:13px;padding-inline:9px;gap:4px}
+ .planMain>.btn .ico,.personalTools .ico,.noteOps .ico{display:none}
+ .graphDay{min-width:36px}
+ .planMain{row-gap:10px}
+ .planLead{padding-left:4px}
+ .statTotal{gap:7%}
+ .planForm{gap:12px}
+}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{transition:none!important;scroll-behavior:auto!important}}
+
+#reader .annotationBar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 18px;padding:0 8px 6px;font-size:14px}
+#reader .annotationBar .btn{padding:6px;min-height:34px;gap:3px;color:var(--sub)}
+#reader .annotationBar .btn[aria-pressed=true]{background:var(--tint);color:var(--link)}
+.annotationBar.drawing:after,.annotationBar[data-error]:after{display:block;flex-basis:100%;text-align:center;font-size:13px;color:var(--link);content:"在原页上拖动来划重点，结束后点「完成划线」"}
+.annotationBar[data-error]:after{content:attr(data-error);color:var(--red)}
+.bookLeaf{position:relative;margin:0 auto}
+.bookLeaf.drawing{touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair}
+.bookLeaf.drawing img{pointer-events:none}
+.bookLeaf img{width:100%}
+.markLayer{position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply}
+.markLayer i{position:absolute;background:#ffdb1f85;border-radius:3px}
+#reader .annotationPanel{width:100%;padding-inline:max(19px,calc((100% - 710px)/2))}
+#reader .annotationPanel .pageAnnotation{white-space:normal;display:block;width:100%;overflow-wrap:anywhere;line-height:1.65;text-align:left;font-weight:450;border-bottom:1px solid var(--edge);border-radius:0;padding:12px 0}
+@media(max-width:600px){
+ #reader .annotationBar{justify-content:space-around;gap:1px;padding-inline:3px;font-size:clamp(11px,3.4vw,14px)}
+ #reader .annotationBar .btn{padding:3px}
+ #reader .readStar .ico{display:none}
+}
+
+.banner:not(.onboard) h1{text-wrap:balance;letter-spacing:0;font-size:clamp(26px,2.55vw,34px)}
+.finish .nextStep{margin:24px auto 0;padding:18px 16px 0;border-top:1px solid var(--edge);font-size:14px;overflow-wrap:anywhere}
+.nextStep strong{display:block;font-size:18px;margin:3px 0}
+.nextStep .btn{margin:10px auto 0}
+:root[data-type]:not([data-type=""]) .pointItem>span:last-child{font-size:calc(16px * var(--study-zoom))}
+:root[data-spacing]:not([data-spacing="0"]) .pointItem>span:last-child{line-height:var(--study-spacing)}
+@media(max-width:600px){.banner:not(.onboard) .billboard h1{font-size:clamp(19px,5vw,24px)}}

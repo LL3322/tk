@@ -1,0 +1,29 @@
+.pointHeader,.pointActions,.shortcuts{flex-wrap:wrap}
+.pointHeader{display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--sub);font-size:14px}
+.pointChecklist{display:grid;gap:9px;margin:12px 0 16px;min-width:0}
+.pointChecklist strong{color:var(--ink);font-size:15px}
+.pointChecklist small{line-height:1.65}
+.pointItem{display:grid;grid-template-columns:20px max-content minmax(0,1fr);gap:9px;align-items:start;border-radius:11px;padding:11px 12px;background:var(--surface);border:1px solid var(--edge);text-align:left;line-height:1.65;color:var(--ink);white-space:pre-line;overflow-wrap:anywhere}
+button.pointItem:hover{border-color:var(--link)}
+.pointIndex{font-variant-numeric:tabular-nums;color:var(--sub)}
+.pointTick{display:grid;place-items:center;width:18px;height:18px;border:1px solid var(--line);border-radius:5px;margin-top:4px}
+.pointItem.mastered{border-color:var(--good);background:var(--goodbg)}
+.pointItem.mastered .pointTick{background:var(--good);color:var(--surface);border-color:transparent}
+.pointChecklist .pointWeak{color:var(--amber)}
+.pointActions{margin-bottom:12px}
+.feedback .pointActions .btn{min-height:39px}
+.orderNotice{margin:9px 0;padding:6px 10px;background:var(--tint);border-radius:8px;color:var(--link);font-size:13px}
+.shortcuts>span{flex:1}
+#keySettings .keyFields{display:grid;gap:9px}
+#keySettings .keyFields label{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(130px,48%);gap:6px}
+#keySettings select{padding:7px 11px;font-variant-numeric:tabular-nums}
+#keySettings details{margin:15px 0}
+#keySettings summary{cursor:pointer;padding:3px 0;color:var(--link)}
+#keySettings details[open] summary{margin-bottom:10px}
+#keySettings .keyError{color:var(--red);font-size:14px;line-height:1.65}
+#keySettings .foot{position:sticky;bottom:0;padding:12px 0;background:var(--surface);gap:6px}
+@media(max-width:540px){
+ .pointItem{font-size:15px;gap:6px;padding:10px}
+ .pointChecklist strong{font-size:14px}
+ #keySettings .foot .btn{padding-inline:9px}
+}

@@ -3,13 +3,13 @@ let recent=[],wrongs=[],historyFilter='all',searchSeq=0;
 const markName=(x)=>esc([x.scope,(x.description||'').split(' · ')[0]||'第 '+x.number+' 题',x.qtype].filter(Boolean).join('　'));
 const titleBlock=(heading,aux='')=>`<div class="pagehead"><h1>${esc(heading)}</h1><span class="grow"></span>${aux}</div>`;
 function solution(q,r){
- return `<div class="sol">${figure(q)}${reviewOptions(q)}${r?'<div class="student">你的答案　'+richText(r.userAns?.split('|||').join('、')||'未作答')+'</div>':''}${analysisHTML(q,r)}</div>`
+ return `<div class="sol">${figure(q)}${reviewOptions(q,r?.order)}${r?'<div class="student">你的答案　'+richText(reviewAnswer(q,r)||'未作答')+'</div>':''}${analysisHTML(q,r)}</div>`
 }
 function entry(q,r,buttons='',prefix=''){
  return `<details class="entry"><summary><div><small>${prefix}${markName(q)}</small><div class="stemsm">${richText(q.content)}</div></div>${ic('ChevronDown',17)}</summary>${solution(q,r)}${buttons?'<div class="entryops">'+buttons+'</div>':''}</details>`
 }
 function fieldSearch(id,placeholder){return `<label class="search">${ic('Search')}<input type="search" id="${id}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"></label>`}
-const contains=(q,t)=>[q.content,q.scope,q.tags,meta(q),q.qtype,...(q.options||[])].join(' ').toLowerCase().includes(t.toLowerCase());
+const contains=(q,t)=>[q.content,q.scope,q.tags,q.lesson?.title,meta(q),q.qtype,...(q.options||[])].join(' ').toLowerCase().includes(t.toLowerCase());
 async function search(){
  const seq=++searchSeq;
  modal('题目检索',fieldSearch('find','输入题干、考点或试卷年份')+'<div id="found"></div>','wide');
@@ -24,18 +24,25 @@ async function search(){
  node.oninput=paint;paint()
 }
 async function wrongBook(){
+ const last=screen==='wrong'?['wrongBank','wrongType','wrongOrder','wrongFind'].map(k=>[k,$('#'+k)?.value]).filter(([,v])=>v):[];
  screen='wrong';header();wrongs=await api('wrongbook');
  main.innerHTML=titleBlock('错题本',wrongs.length?button('wrongRun','重练错题','RotateCcw','primary'):'')+
- (!wrongs.length?empty('暂时没有错题','答错的题目会收在这里，重新答对后会自动移出。',button('reload','开始练习','Play','primary'),'CheckCircle2'):
- `<div class="card library"><div class="filters">${fieldSearch('wrongFind','搜索错题或考点')}<select id="wrongBank" aria-label="筛选题库"><option value="">全部题库</option>${banks.map(x=>'<option value="'+x.id+'">'+esc(shortTitle(x.name))+'</option>').join('')}</select><select id="wrongType" aria-label="筛选题型"><option value="">全部题型</option>${uniq(wrongs.map(q=>q.qtype)).map(v=>'<option>'+esc(v)+'</option>').join('')}</select></div><div id="wrongList"></div></div>`);
+ (!wrongs.length?empty('暂时没有错题','答错的题目会收在这里，达到设置的连续答对次数后会自动移出。',button('reload','开始练习','Play','primary'),'CheckCircle2'):
+ studyHub.wrongIntro(wrongs)+`<div class="card library"><div class="filters">${fieldSearch('wrongFind','搜索错题或考点')}<select id="wrongBank" aria-label="筛选题库"><option value="">全部题库</option>${banks.map(x=>'<option value="'+x.id+'">'+esc(shortTitle(x.name))+'</option>').join('')}</select><select id="wrongType" aria-label="筛选题型"><option value="">全部题型</option>${uniq(wrongs.map(q=>q.qtype)).map(v=>'<option>'+esc(v)+'</option>').join('')}</select></div><div id="wrongList"></div></div>`);
  if(!wrongs.length)return;
- function filter(){
-  recent=wrongs.filter(x=>(!$('#wrongBank').value||x.subject_id===+$('#wrongBank').value)&&(!$('#wrongType').value||x.qtype===$('#wrongType').value)&&contains(x,$('#wrongFind').value.trim()));
-  $('[data-do="wrongRun"]').disabled=!recent.length;
-  $('#wrongList').innerHTML='<p class="muted">共 '+recent.length+' 题，点击题目查看解析</p>'+recent.map(q=>entry(q,undefined,
-   button('single:'+q.id,'重练这道题','RotateCcw','link small')+button('removeWrong:'+q.id,'移出错题本','Check','link muted small'),'<em>错 '+q.wrong_count+' 次</em>　'+esc(shortTitle(q.subject_name))+'　')).join('')
+ for(const [id,value] of last){
+  const el=$('#'+id);
+  if(id==='wrongType'&&![...el.options].some(opt=>opt.value===value))el.add(new Option(value,value));
+  el.value=value
  }
- $$('.filters input,.filters select').forEach(el=>el.oninput=filter);filter()
+ function filter(){
+  recent=studyHub.sortWrong(wrongs).filter(x=>(!$('#wrongBank').value||x.subject_id===+$('#wrongBank').value)&&(!$('#wrongType').value||x.qtype===$('#wrongType').value)&&contains(x,$('#wrongFind').value.trim()));
+  $('[data-do="wrongRun"]').disabled=!recent.length;
+  studyHub.updateWrong(recent);
+  $('#wrongList').innerHTML='<p class="muted">共 '+recent.length+' 题，点击题目查看解析</p>'+recent.map(q=>entry(q,undefined,
+   button('memo:'+q.id,'笔记','NotebookText','link small')+button('single:'+q.id,'重练这道题','RotateCcw','link small')+button('removeWrong:'+q.id,'移出错题本','Check','link muted small'),'<em>错 '+q.wrong_count+' 次</em>　'+studyHub.wrongLabel(q)+'　'+esc(shortTitle(q.subject_name))+'　')).join('')
+ }
+ $$('.filters input,.filters select,#wrongOrder').forEach(el=>el.oninput=filter);filter()
 }
 function historyPage(){
  screen='history';header();
@@ -86,8 +93,8 @@ function moveBank(ids){
 }
 async function deleteBank(ids){
  if(!ids.length)return tell('请先选择题库');
- if(!await ask('删除题库','确认删除 '+ids.length+' 个题库和对应答题记录？已有练习答卷仍可查看。','确认删除',null,true))return;
- for(let id of ids)await api('subjects/'+id,'DELETE');
+ if(!await ask('删除题库','确认删除 '+ids.length+' 个题库？相关作答记录、笔记、收藏及涉及这些题的模拟卷将移除。已有练习答卷仍可查看。可从设置撤销最近一次删除。','确认删除',null,true))return;
+ await api('subjects/batch','DELETE',{ids});
  await refresh();setDefaults();manager()
 }
 Object.assign(eventMap,{settings,search,details,copyPrompt,backup:downloadBackup,restore:()=>chooseFile(true),

@@ -13,16 +13,16 @@ const libraryStore=(()=>{
   });
   return dbPromise
  }
- async function transact(write,fn){
+ async function transact(write,fn,keys=[]){
   const db=await connect();
   return new Promise((resolve,reject)=>{
    const tx=db.transaction('library',write?'readwrite':'readonly'),store=tx.objectStore('library');
-   const req=store.get('v1');
+   const extra=keys.map(key=>store.get(key)),req=store.get('v1');
    let value;
    req.onsuccess=()=>{
     try{
      const state=req.result||fresh();
-     value=fn(state,store);
+     value=fn(state,store,extra.map(r=>r.result));
      if(write)store.put(state,'v1')
     }catch(e){reject(e);tx.abort()}
    };
@@ -35,6 +35,65 @@ const libraryStore=(()=>{
  function str(s='',max=80000){need(typeof s==='string'&&s.length<=max);return s}
  function label(s){const v=str(s,256).trim();need(v);return v}
  function list(a,max=200000){need(Array.isArray(a)&&a.length<=max);return a}
+ function mastery(){
+  const n=Number(localStorage.getItem('tk.mastery'));
+  return [1,2,3].includes(n)?n:2
+ }
+ function checksOf(value){
+  return list(value,80).map(v=>{need(typeof v==='boolean');return v})
+ }
+ function rowExtras(r){
+  const out={};
+  if(r.order!=null){
+   const order=list(r.order,15).map(i=>num(i,0));
+   need(order.every(i=>i<order.length)&&new Set(order).size===order.length,'选项顺序无效。');
+   out.order=order
+  }
+  if(r.checks!=null)out.checks=checksOf(r.checks);
+  if(r.spentMs!=null)out.spentMs=num(r.spentMs,0);
+  if(r.revealedCount!=null){
+   need(num(r.revealedCount,0)<=80);
+   out.revealedCount=r.revealedCount
+  }
+  return out
+ }
+ function resultExtras(r){
+  const out={at:num(r.at??0,0),seconds:num(r.seconds??0,0)};
+  need(out.at<=8640000000000000);
+  if(r.uid!=null)out.uid=label(r.uid);
+  if(r.examId!=null)out.examId=label(r.examId);
+  if(r.checks!=null)out.checks=checksOf(r.checks);
+  if(r.historyOnly===true)out.historyOnly=true;
+  return out
+ }
+ function newResult(s,qid,right,data,extra={}){
+  // A copied result remains identifiable even after its session was deleted.
+  const uid=crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+  const record={id:s.next++,qid,right,removed:false,...resultExtras({
+   uid,at:Date.now(),seconds:data.seconds,checks:data.checks,...extra
+  })};
+  s.results.push(record);
+  return record
+ }
+ // A manual removal ends this round of review without turning it into a correct answer.
+ // Other-device history contributes to statistics, but not to the selected streak.
+ function learningState(results){
+  const byId=new Map(),goal=mastery();
+  for(const r of results){
+   let v=byId.get(r.qid);
+   if(!v){
+    v={status:'new',correct:false,streak:0,wrong_count:0,attempts:0,at:0,last:0};
+    byId.set(r.qid,v)
+   }
+   v.attempts++;
+   if(!r.right)v.wrong_count++;
+   if(r.historyOnly)continue;
+   v.last=r.id;v.at=r.at||0;v.correct=r.right;
+   v.streak=r.right?(v.status==='removed'?1:v.streak+1):0;
+   v.status=r.removed?'removed':!r.right||v.status==='wrong'&&v.streak<goal?'wrong':'right'
+  }
+  return byId
+ }
  function pictures(items,where){
   if(items===undefined)return [];
   need(Array.isArray(items),where+'应为图片数组。');
@@ -101,7 +160,7 @@ const libraryStore=(()=>{
  }
  function question(q){
   const {number,qtype,content,correct_answer,score=0}=q;
-  need(['单选题','多选题','填空题','简答题','判断题'].includes(qtype),'不支持此题型。');
+  need(['单选题','多选题','填空题','简答题','分析题','判断题'].includes(qtype),'不支持此题型。');
   need(str(content).trim()&&str(correct_answer).trim()&&Number.isFinite(score)&&score>=0);
   let options=list(q.options||[],15).map(v=>str(v));
   if(qtype==='判断题'&&!options.length)options=['正确','错误'];
@@ -112,7 +171,7 @@ const libraryStore=(()=>{
   need(Array.isArray(slotsByOption)&&(!slotsByOption.length||slotsByOption.length===options.length),
    at+' option_figures 必须与 options 逐项对应，无图的选项请保留 []。');
   const option_figures=slotsByOption.map((items,i)=>pictures(items,at+'选项 '+String.fromCharCode(i+65)+' 的图'));
-  if(!['填空题','简答题'].includes(qtype)){
+  if(!['填空题','简答题','分析题'].includes(qtype)){
    const filled=options.filter((v,i)=>v.trim()||option_figures[i]?.length);
    need(filled.length>=2&&(!option_figures.length||filled.length===options.length),at+'选项不完整，纯图片选项需提供对应图片。')
   }
@@ -127,6 +186,10 @@ const libraryStore=(()=>{
   if(figures.length>1)item.figures=figures;
   if(option_figures.some(items=>items.length))item.option_figures=option_figures;
   if(explanation_figures.length)item.explanation_figures=explanation_figures;
+  if(q.points!==undefined)item.points=list(q.points,80).map(v=>{
+   need(str(v).trim(),at+'每个得分点都应为非空文字。');
+   return v
+  });
   if(q.lesson!==undefined)item.lesson=lesson(q.lesson);
   return item
  }
@@ -187,6 +250,80 @@ const libraryStore=(()=>{
  function unchanged(s,prior){
   need(JSON.stringify(s)===JSON.stringify(prior),'预览后本机记录已变化，请重新选择文件。')
  }
+ const identity=state=>Object.fromEntries(state.questions.map(q=>[q.id,q.id]));
+ function remapLegacyProfile(oldState,state){
+  // A pre-profile backup can reuse a local numeric id for an entirely different item.
+  const matches=new Map();
+  for(const {from,to,pairs} of candidates(banksByContent(oldState),banksByContent(state))){
+   const sameName=from.bank.name===to.bank.name;
+   for(const [id,qid] of pairs){
+    const prev=matches.get(id);
+    if(!prev||sameName&&!prev.sameName)matches.set(id,{qid,sameName});
+    else if(prev.sameName===sameName)prev.qid=null
+   }
+  }
+  return Object.fromEntries([...matches].filter(([,v])=>v.qid).map(([id,v])=>[id,v.qid]))
+ }
+ const undoKey='undo:v1',infoKey='undo-info:v1';
+ async function undoInfo(){
+  const db=await connect();
+  return new Promise((resolve,reject)=>{
+   const req=db.transaction('library').objectStore('library').get(infoKey);
+   req.onsuccess=()=>resolve(req.result||null);
+   req.onerror=()=>reject(Error('无法读取撤销记录。'))
+  })
+ }
+ // IndexedDB snapshots the value at put(), before change() mutates it. Keep the
+ // snapshot, any replaced course pages and the new state in the same transaction.
+ async function protectedChange(action,change,keys=[]){
+  let rollback;
+  try{
+   return await transact(true,(s,store,previous)=>{
+    const profile=window.tkProfile?.export();
+    const bank=localStorage.getItem('tk.bank');
+    if(action){
+     const info={action,at:Date.now(),bank};
+     store.put({info,state:s,profile,media:keys.map((key,i)=>[key,previous[i]])},undoKey);
+     store.put(info,infoKey)
+    }
+    const oldIds=identity(s);
+    function loadProfile(data,mode,idMap){
+     if(data===undefined)return;
+     need(window.tkProfile?.import,'个人资料模块未加载，请刷新页面重试。');
+     // Profile storage is synchronous and outside IndexedDB. Compensate on any
+     // validation, profile write or IDB commit failure, including quota errors.
+     rollback=()=>window.tkProfile.import(profile,'replace',oldIds);
+     window.tkProfile.import(data,mode,idMap)
+    }
+    return change(s,store,loadProfile,profile,previous)
+   },keys)
+  }catch(error){
+   if(rollback)rollback();
+   throw error
+  }
+ }
+ async function undo(at){
+  const info=await protectedChange(null,(s,store,loadProfile,profile,[snapshot])=>{
+   need(snapshot&&(!at||at===snapshot.info.at),'撤销记录已变化，请重新打开设置。');
+   loadProfile(snapshot.profile,'replace',identity(snapshot.state));
+   Object.assign(s,snapshot.state);
+   for(const [key,value] of snapshot.media)value===undefined?store.delete(key):store.put(value,key);
+   store.delete(undoKey);store.delete(infoKey);
+   return snapshot.info
+  },[undoKey]);
+  if(info.bank===null)localStorage.removeItem('tk.bank');
+  else localStorage.setItem('tk.bank',info.bank);
+  return info
+ }
+ async function restore(clean){
+  const {profile,...state}=clean;
+  await checkPictures(state.questions);
+  return protectedChange('恢复备份',(s,store,loadProfile,local)=>{
+   if(profile!==undefined)loadProfile(profile,'replace',identity(state));
+   else if(local!==undefined)loadProfile(local,'replace',remapLegacyProfile(s,state));
+   Object.assign(s,state)
+  })
+ }
  function sameBank(s,qs){
   const material=JSON.stringify(qs);
   for(const bank of s.banks){
@@ -207,21 +344,27 @@ const libraryStore=(()=>{
    used.add(number);next.push({...q,number})
   }
   need(next.length<=10000,'合并后超过单个题库 10000 题的上限，请分开导入。');
+  const bank=s.banks.find(b=>b.id===id);
+  const title=bank.name.replace(/([（(])(\d+)(\s*题[）)]\s*)$/,(old,l,n,r)=>+n===from.items.length?l+next.length+r:old);
+  if(title.length<=256&&!s.banks.some(b=>b.id!==id&&b.name===title))bank.name=title;
   const at=s.questions.findIndex(q=>q.subject_id===id);
   s.questions=[...s.questions.slice(0,at),...next,...s.questions.slice(at).filter(q=>q.subject_id!==id)];
   validateBackup({format:'tk.backup',version:1,state:s});
   return {id,count:next.length,updated:true,added:to.items.length-pairs.size,retained:plan.done}
  }
  async function install(data,pick,media=null){
-  const commit=fn=>transact(true,(s,store)=>{
-   const value=fn(s);
-   if(media){
-    const id=courseId(media.index.id);
-    store.put(media.index,'index:'+id);
-    store.put(media.blob,'media:'+id)
-   }
-   return value
-  });
+  const commit=(fn,updating=false)=>{
+   const id=media&&courseId(media.index.id);
+   const write=(s,store)=>{
+    const value=fn(s);
+    if(media){
+     store.put(media.index,'index:'+id);
+     store.put(media.blob,'media:'+id)
+    }
+    return value
+   };
+   return updating?protectedChange('更新题库',write,media?['index:'+id,'media:'+id]:[]):transact(true,write)
+  };
   need(data?.format==='tk.bank'&&data.version===1,'请选择 .json 手机题库或备份文件。');
   const name=label(data.name),qs=list(data.questions,10000).map(question);
   need(qs.length&&new Set(qs.map(q=>q.number)).size===qs.length,'题库为空或存在重复题号。');
@@ -237,7 +380,7 @@ const libraryStore=(()=>{
     if(!choice)return;
     if(choice!=='new'){
      need(rows.includes(choice));
-     return commit(s=>{unchanged(s,prior);return updateBank(s,choice)})
+     return commit(s=>{unchanged(s,prior);return updateBank(s,choice)},true)
     }
    }
   }
@@ -262,8 +405,8 @@ const libraryStore=(()=>{
     const qid=map.get(r.qid);
     if(!qid)continue;
     const record=records.get(r.record)===r.qid?r.record:0;
-    // Two devices may have given different answers in the very same saved slot.
-    // Treat that slot as a single attempt and use the chosen side for its answer.
+    // Legacy records predate stable attempt ids. Their session slot is the
+    // most specific identity available, even after changing a self-assessment.
     if(record)linked.set(record,JSON.stringify([x.created_at,x.mode,qid]));
     if(i<x.current_index)at++;
     data.push({...r,qid,record})
@@ -277,7 +420,8 @@ const libraryStore=(()=>{
    const qid=map.get(r.qid);if(!qid)continue;
    // Older records may survive deletion of their session. Use an occurrence
    // count for those, so repeated imports never multiply their wrong counts.
-   const base=linked.get(r.id)||JSON.stringify([qid,r.right]);
+   const base=r.examId?JSON.stringify(['exam',r.examId,qid]):r.uid?JSON.stringify(['answer',r.uid,qid]):
+    linked.get(r.id)||JSON.stringify([qid,r.at||0,r.right]);
    const n=(counts.get(base)||0)+1;counts.set(base,n);
    entries.push({key:base+'#'+n,r,qid})
   }
@@ -286,27 +430,31 @@ const libraryStore=(()=>{
  function sessionIdentity(x){
   return JSON.stringify([x.created_at,x.mode,x.data.map(r=>r.qid)])
  }
- function mergeRecords(s,backup,plan,preferFile){
+ function mergeRecords(s,backup,plan,choice){
   const {pairs,to,from}=plan;
+  const preferFile=qid=>(choice.choices?.[qid]??(choice.preferFile===true?'file':'local'))==='file';
   const existing=attempts(s,new Map([...pairs.values()].map(id=>[id,id])));
   const incoming=attempts(backup,pairs);
   const seen=new Map(existing.entries.map(t=>[t.key,t.r]));
-  const ids=new Map(),added=[],latest=new Map();
+  const takeFile=new Set();
+  for(const [id,qid] of pairs)if(from.done.has(id)&&(!to.done.has(qid)||preferFile(qid)))takeFile.add(qid);
+  const ids=new Map(),chosen=[],historical=[],replaced=new Set();
+  let added=0;
   for(const {key,r,qid} of incoming.entries){
-   let dest=seen.get(key);
-   if(!dest){
-    dest={...r,id:s.next++,qid};added.push(dest)
-   }else if(preferFile){
-    dest.right=r.right;dest.removed=r.removed
+   const local=seen.get(key),id=local?.id??s.next++;
+   if(!local)added++;
+   if(takeFile.has(qid)){
+    if(local)replaced.add(local);
+    chosen.push({...r,id,qid})
+   }else if(!local){
+    historical.push({...r,id,qid,historyOnly:true})
    }
-   ids.set(r.id,dest.id);latest.set(qid,dest)
+   ids.set(r.id,id)
   }
-  // Results have no timestamps. Their array order, not the numeric id,
-  // determines the current status. Keep local status unless explicitly changed.
-  if(preferFile){
-   const last=new Set(latest.values());
-   s.results=[...s.results.filter(r=>!last.has(r)),...added.filter(r=>!last.has(r)),...last]
-  }else if(added.length)s.results=added.concat(s.results);
+  // Keep the winning sequence intact. Splicing a single latest answer onto
+  // another device's mistakes would silently change the chosen mastery state.
+  s.results=s.results.filter(r=>!replaced.has(r)).map(r=>takeFile.has(r.qid)?{...r,historyOnly:true}:r)
+   .concat(historical,chosen);
   const sessions=new Map(),targetIds=new Set(pairs.values());
   for(const x of s.sessions){
    const data=x.data.filter(r=>targetIds.has(r.qid));
@@ -327,13 +475,14 @@ const libraryStore=(()=>{
      if(!targetIds.has(local.qid))return local;
      const file=data[slot++];
      const choose=file.done&&!local.done || file.done===local.done&&
-      (preferFile||!local.done&&!local.draft.some(Boolean)&&file.draft.some(Boolean));
+      (preferFile(file.qid)||!local.done&&!local.draft.some(Boolean)&&file.draft.some(Boolean));
      const row={...(choose?file:local),marked:file.marked||local.marked,seconds:mixed&&i?local.seconds:Math.max(file.seconds,local.seconds)};
      if(JSON.stringify(row)!==JSON.stringify(local))changed=true;
      return row
     });
-    if(changed||preferFile||x.is_complete&&!prior.is_complete){
-     const advance=!mixed&&(preferFile||x.data.filter(r=>r.done).length>prior.data.filter(r=>r.done).length);
+    const fileCursor=preferFile(x.data[x.current_index].qid);
+    if(changed||fileCursor||x.is_complete&&!prior.is_complete){
+     const advance=!mixed&&(fileCursor||x.data.filter(r=>r.done).length>prior.data.filter(r=>r.done).length);
      const current_index=advance?x.current_index:prior.current_index;
      const copy=packSession({...prior,data:full,current_index,is_complete:prior.is_complete||(!mixed&&x.is_complete)},prior.id,prior.created_at);
      if(JSON.stringify(prior)!==JSON.stringify(copy)){Object.assign(prior,copy);extended++}
@@ -347,16 +496,34 @@ const libraryStore=(()=>{
   }
   if(imported)s.sessions.sort((a,b)=>Date.parse(b.created_at+'Z')-Date.parse(a.created_at+'Z'));
   validateBackup({format:'tk.backup',version:1,state:s});
-  return {id:to.bank.id,added:added.length,imported,extended,matched:pairs.size}
+  return {id:to.bank.id,added,imported,extended,matched:pairs.size}
  }
  async function applyMerge(prior,backup,plans,pick,allowRestore){
+  const local=learningState(prior.results),file=learningState(backup.results);
+  const items=new Map(prior.questions.map(q=>[q.id,q]));
+  for(const plan of plans){
+   plan.hasProfile=backup.profile!==undefined;
+   plan.conflicts=()=>{
+    const rows=[];
+    for(const [id,qid] of plan.pairs){
+     const a=local.get(qid),b=file.get(id);
+     if(!a||!b)continue;
+     const {number,content,scope,qtype}=items.get(qid);
+     const differs=a.status!==b.status||a.correct!==b.correct||a.streak!==b.streak;
+     rows.push({qid,number,content,scope,qtype,local:a,file:b,differs})
+    }
+    return rows.sort((a,b)=>Number(b.differs)-Number(a.differs)||a.number-b.number)
+   }
+  }
   const choice=await pick(plans);
   if(!choice)return;
   if(choice==='restore')return allowRestore?'restore':undefined;
   need(plans.includes(choice.plan));
-  return transact(true,s=>{
+  return protectedChange(allowRestore?'合并备份':'合并进度码',(s,store,loadProfile)=>{
    unchanged(s,prior);
-   return mergeRecords(s,backup,choice.plan,choice.preferFile===true)
+   const result=mergeRecords(s,backup,choice.plan,choice);
+   loadProfile(backup.profile,'merge',Object.fromEntries(choice.plan.pairs));
+   return result
   })
  }
  async function mergeBackup(backup,pick){
@@ -394,6 +561,9 @@ const libraryStore=(()=>{
    format:'tk.progress',version:1,bank:{id:bank.id,name:bank.name},
    questions:(await progressKeys(questions)).map(q=>[q.id,q.key,q.description]),
    results:entries.map(({r})=>[r.id,r.qid,(r.right?1:0)|(r.removed?2:0)]),
+   // Optional metadata leaves the original v1 tuples readable by older clients.
+   resultMeta:Object.fromEntries(entries.map(({r})=>[r.id,resultExtras(r)])),
+   rowMeta:Object.fromEntries(rows.map(x=>[x.id,x.data.map(rowExtras)])),
    sessions:rows.map(x=>[x.id,x.name,x.mode,x.created_at,x.current_index,x.is_complete?1:0,
     x.data.map(r=>[r.qid,(r.done?1:0)|(r.marked?2:0)|(r.isCorrect?4:0)|(r.manual?8:0),
      r.draft,r.userAns,r.record,r.seconds])])
@@ -414,19 +584,19 @@ const libraryStore=(()=>{
   const results=list(bundle.results,1000000).map(v=>{
    const [id,qid,bits]=tuple(v,3);
    need(qids.has(qid));flags(bits,3);records.set(unique(id),qid);
-   return {id,qid,right:!!(bits&1),removed:!!(bits&2)}
+   return {id,qid,right:!!(bits&1),removed:!!(bits&2),...resultExtras(bundle.resultMeta?.[id]||{})}
   });
   let slots=0;
   const sessions=list(bundle.sessions).map(v=>{
    const [id,name,mode,created_at,current_index,complete,rows]=tuple(v,7);
    str(created_at,64);flags(complete,1);list(rows,10000);
    slots+=rows.length;need(slots<=1000000);
-   const data=rows.map(row=>{
+   const data=rows.map((row,i)=>{
     const [qid,bits,draft,userAns,record,seconds]=tuple(row,6);
     flags(bits,15);need(qids.has(qid));
     need(record===0||((bits&1)&&records.get(record)===qid));
     return {qid,done:bits&1,marked:bits&2,isCorrect:bits&4,manual:bits&8,
-     draft,userAns,record,seconds:num(seconds,0)}
+     draft,userAns,record,seconds:num(seconds,0),...rowExtras(bundle.rowMeta?.[id]?.[i]||{})}
    });
    return packSession({name,mode,current_index,is_complete:complete,data},unique(id),created_at)
   });
@@ -448,7 +618,7 @@ const libraryStore=(()=>{
   const rows=list(data.data,10000).map(r=>({
    qid:num(r.qid??r.question?.id),done:!!r.done,marked:!!r.marked,isCorrect:!!r.isCorrect,manual:!!r.manual,
    draft:list(r.draft,80).map(x=>str(x)),userAns:str(r.userAns,200000),record:r.record?num(r.record):0,
-   seconds:num(r.seconds??0,0)
+   seconds:num(r.seconds??0,0),...rowExtras(r)
   }));
   need(rows.length&&num(data.current_index,0)<rows.length);
   need(typeof created_at==='string'&&Number.isFinite(Date.parse(created_at+'Z')));
@@ -471,7 +641,7 @@ const libraryStore=(()=>{
   const qs=new Map(s.questions.map(q=>[q.id,q]));
   s.results=list(raw.results,1000000).map(r=>{
    need(qs.get(r.qid)?.subject_id&&typeof r.right==='boolean');
-   return {id:unique(r.id),qid:r.qid,right:r.right,removed:!!r.removed}
+   return {id:unique(r.id),qid:r.qid,right:r.right,removed:!!r.removed,...resultExtras(r)}
   });
   s.sessions=list(raw.sessions).map(x=>{
    const out=packSession(x,unique(x.id),x.created_at);
@@ -480,6 +650,10 @@ const libraryStore=(()=>{
   });
   s.next=num(raw.next);
   for(const id of used)need(id<s.next);
+  if(bundle.profile!==undefined){
+   need(bundle.profile&&typeof bundle.profile==='object'&&!Array.isArray(bundle.profile),'备份中的个人资料格式有误。');
+   s.profile=bundle.profile
+  }
   return s
  }
  function prune(s){
@@ -489,20 +663,26 @@ const libraryStore=(()=>{
  function route(s,path,method,data){
   const [url,search]=path.split('?'),[kind,key,act]=url.split('/'),id=+key;
   const find=(items,k=id)=>{const x=items.find(r=>r.id===k);need(x,'内容已变更，请返回首页重试。');return x};
+  if(method==='GET'&&kind==='learning'){
+   return {
+    results:s.results.map(r=>({at:0,seconds:0,removed:false,...r})),
+    sessions:s.sessions.map(({data,...info})=>({...info,seconds:data[0]?.seconds||0}))
+   }
+  }
+  if(method==='GET'&&kind==='sessions'&&!key){
+   const subjects=new Map(s.questions.map(q=>[q.id,q.subject_id]));
+   return s.sessions.map(({data,...info})=>({...info,bankIds:[...new Set(data.map(row=>subjects.get(row.qid)))]}))
+  }
   const questions=new Map(s.questions.map(q=>[q.id,q]));
   const active=s.questions.filter(q=>q.subject_id);
-  const latest=new Map(),errors=new Map();
-  for(const r of s.results){
-   latest.set(r.qid,r);
-   if(!r.right)errors.set(r.qid,(errors.get(r.qid)||0)+1)
-  }
-  const status=q=>{const r=latest.get(q.id);return !r?'new':r.right||r.removed?'right':'wrong'};
+  const history=['overview','wrongbook'].includes(kind)?learningState(s.results):null;
+  const stats=q=>history.get(q.id)||{status:'new',correct:false,streak:0,wrong_count:0,attempts:0,at:0,last:0};
   if(method==='GET'){
    switch(kind){
     case 'groups':return s.groups.map(g=>({...g,subjects:s.banks.filter(b=>b.group_id===g.id).map(b=>({...b,question_count:active.filter(q=>q.subject_id===b.id).length}))}));
-    case 'overview':return active.map(q=>({id:q.id,bank:q.subject_id,number:q.number,type:q.qtype,scope:q.scope,tags:q.tags,status:status(q)}));
+    case 'overview':return active.map(q=>({id:q.id,bank:q.subject_id,number:q.number,type:q.qtype,scope:q.scope,tags:q.tags,
+     score:q.score,blank_count:q.blank_count,topic:q.lesson?.title||'',...stats(q)}));
     case 'sessions':{
-     if(!key)return s.sessions.map(({data,...info})=>info);
      const x=find(s.sessions);
      return {...x,data:x.data.map(r=>{
       const question=questions.get(r.qid),grade=r.done?evaluate(question,r.userAns):{};
@@ -511,24 +691,46 @@ const libraryStore=(()=>{
     }
     case 'questions':if(key)return find(s.questions);
      return {items:new URLSearchParams(search).get('ids').split(',').map(k=>questions.get(+k)).filter(Boolean)};
-    case 'wrongbook':return active.filter(q=>status(q)==='wrong').map(q=>({...q,wrong_count:errors.get(q.id),subject_name:find(s.banks,q.subject_id).name})).sort((a,b)=>latest.get(b.id).id-latest.get(a.id).id);
+    case 'wrongbook':return active.filter(q=>stats(q).status==='wrong').map(q=>({...q,...stats(q),subject_name:find(s.banks,q.subject_id).name}))
+     .sort((a,b)=>b.at-a.at||b.last-a.last);
    }
+  }
+  if(kind==='submit-exam'&&method==='POST'){
+   const examId=label(data.id);
+   if(s.results.some(r=>r.examId===examId))return {duplicate:true};
+   const rows=list(data.rows,10000),at=num(data.submittedAt??Date.now(),0);
+   need(rows.length,'试卷没有题目。');
+   for(const row of rows){
+    const q=questions.get(row.question_id);
+    need(q?.subject_id&&q.content===row.snapshot?.content&&q.correct_answer===row.snapshot?.correct_answer,
+     '题库已变更，本次考试尚未写入。');
+    need(typeof row.is_correct==='boolean','请先完成自评。');
+    newResult(s,q.id,row.is_correct,row,{examId,at})
+   }
+   return {duplicate:false}
   }
   if(kind==='submit'){
    const q=questions.get(data.question_id),snap=data.snapshot;
    need(q&&q.content===snap.content&&q.correct_answer===snap.correct_answer,'题库已变更，请刷新页面。');
    const result=evaluate(q,data.user_answer);
    if(!q.subject_id)return {...result,archived:true};
-   const record={id:s.next++,qid:q.id,right:result.is_correct};
-   s.results.push(record);return {...result,record_id:record.id}
+   const record=newResult(s,q.id,result.is_correct,data);
+   return {...result,record_id:record.id}
   }
   if(kind==='review'){
    const r=find(s.results,data.record_id);
    need(r.qid===data.question_id);
-   r.right=data.is_correct;r.removed=false;return true
+   if(data.is_correct!==undefined){
+    need(typeof data.is_correct==='boolean');
+    r.right=data.is_correct;r.removed=false
+   }
+   if(data.checks!==undefined)r.checks=checksOf(data.checks);
+   return true
   }
   if(kind==='wrongbook'&&method==='DELETE'){
-   const r=latest.get(id);if(r)r.removed=true;return true
+   const r=s.results.find(r=>r.id===history.get(id)?.last);
+   if(r)r.removed=true;
+   return true
   }
   if(act==='rename'&&['subjects','sessions','groups'].includes(kind)){
    find(kind==='subjects'?s.banks:s[kind]).name=label(data.name);return true
@@ -560,11 +762,22 @@ const libraryStore=(()=>{
   throw Error('操作未完成，请刷新后重试。')
  }
  return {
-  readCourse,removeCourse,exportProgress,mergeProgress,
-  api:(path,method='GET',data)=>transact(method!=='GET',s=>route(s,path,method,data)),
-  summary:()=>transact(false,s=>['groups','overview','sessions'].map(path=>route(s,path,'GET'))),
-  backup:()=>transact(false,state=>({format:'tk.backup',version:1,created:new Date().toISOString(),state})),
-  restore:async state=>{await checkPictures(state.questions);return transact(true,s=>Object.assign(s,state))},validateBackup,install,mergeBackup
+  readCourse,removeCourse,exportProgress,mergeProgress,mastery,undo,undoInfo,
+  api:(path,method='GET',data)=>{
+   if(method==='DELETE'&&/^subjects\/(?:batch|\d+)$/.test(path)){
+    const ids=path==='subjects/batch'?list(data.ids):[+path.split('/')[1]];
+    return protectedChange('删除题库',(s,store,loadProfile,local)=>{
+     for(const id of ids)route(s,'subjects/'+num(id),'DELETE');
+     const remaining=Object.fromEntries(s.questions.filter(q=>q.subject_id).map(q=>[q.id,q.id]));
+     loadProfile(local,'replace',remaining);
+     return true
+    })
+   }
+   return transact(method!=='GET',s=>route(s,path,method,data))
+  },
+  summary:()=>transact(false,s=>['groups','overview','sessions','learning'].map(path=>route(s,path,'GET'))),
+  backup:()=>transact(false,state=>({format:'tk.backup',version:1,created:new Date().toISOString(),state,profile:window.tkProfile?.export()})),
+  restore,validateBackup,install,mergeBackup
  }
 })();
 const api=libraryStore.api;

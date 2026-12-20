@@ -4,7 +4,7 @@ const rowNow=()=>run.rows[run.at];
 const countRight=()=>run.rows.filter(r=>r.done&&r.isCorrect).length;
 const countDone=()=>run.rows.filter(r=>r.done).length;
 const isStudy=()=>run.mode==='背题';
-const isText=q=>!!q.blank_count||/填空|简答/.test(q.qtype);
+const isText=q=>!!q.blank_count||q.qtype.includes('填空')||isSubjective(q);
 const digitKeys='1234567890';
 function digitOptions(q){
  if(isText(q)||!/单选|多选|选择/.test(q.qtype))return [];
@@ -14,6 +14,8 @@ function digitOptions(q){
 function choiceShortcutHint(q){
  const letters=digitOptions(q);
  if(!letters.length)return '字母键选择选项';
+ const keys=quizKeys();
+ if(letters.some((_,i)=>keys['digit'+i]!==digitKeys[i]))return letters.map((letter,i)=>letter?keyTitle(keys['digit'+i])+' 选 '+letter:'').filter(Boolean).join('，')+'，也可按字母键';
  const digits=letters.slice(0,9);
  const range=digits.every(Boolean)?`1–${digits.length} 选 A–${digits.at(-1)}`:
   digits.map((letter,i)=>letter?`${digitKeys[i]} 选 ${letter}`:'').filter(Boolean).join('，');
@@ -22,18 +24,29 @@ function choiceShortcutHint(q){
 function blanks(q){return q.blank_count||1}
 function humanAnswer(q,key,parts){
  if(parts?.length)return parts.join('、');
- if(q.qtype==='简答题')return key;
+ if(isSubjective(q))return key;
  if(isText(q))return String(key||'').split(/[|；;\n]+/).map(p=>p.split(/~|\/\//)[0]).join('、');
  if(q.qtype.includes('判断'))return /^(正确|对|√|TRUE|A)$/i.test(key)?'正确':'错误';
  return key||'—'
 }
-function analysisHTML(q,r={}){
+function reviewAnswer(q,r){
+ if(!r?.userAns)return '未作答';
+ if(isText(q))return isSubjective(q)?r.userAns:r.userAns.split('|||').join('、');
+ return humanAnswer(q,displayChoice(q,r.userAns,r.order))
+}
+function analysisHTML(q,r={},includePoints=true){
+ r=r||{};
  const key=r.correctAns||q.correct_answer||'';
- const answer=humanAnswer(q,key,r.parts);
+ const answer=humanAnswer(q,isText(q)?key:displayChoice(q,key,r.order),r.parts);
+ const mapping=r.order?.some((v,i)=>v!==i)?'<div class="orderNotice">解析沿用原题编号。原题 → 本次　'+orderedChoices(q,r.order).map((_,i)=>{
+  const c=String.fromCharCode(65+i);
+  return c+' → '+displayChoice(q,c,r.order)
+ }).join('　')+'</div>':'';
+ const points=includePoints&&isSubjective(q)&&r.done!==false&&r.checks?.length?pointChecklist(q,r,null):'';
  const split=String(r.explanation||q.explanation||'').split(/\n依据[　 ]*/);
  const why=split[0].split('\n');
  if(!q.lesson&&!q.explanation_figures?.length&&!hasMath(split[0])&&why.length>1&&why[0].length<70&&!/存疑|原卷|歧义/.test(why[0]))why.shift();
- return `<div class="explain"><b>参考答案</b><div class="answerText">${richText(answer)}</div><div class="why">${richText(why.join('\n'))}</div>${pictureGroup(q.explanation_figures,'解析图')}${split[1]?`<small class="source">${ic('BookOpen',15)}${esc(split[1])}</small>`:''}</div>${lessonHTML(q)}`
+ return `<div class="explain"><b>参考答案</b><div class="answerText">${richText(answer)}</div>${points}${mapping}<div class="why">${richText(why.join('\n'))}</div>${pictureGroup(q.explanation_figures,'解析图')}${split[1]?`<small class="source">${ic('BookOpen',15)}${esc(split[1])}</small>`:''}</div>${lessonHTML(q)}`
 }
 // Formatting is display-only. Grading, saved drafts and duplicate detection use the original strings.
 const hasMath=value=>/\\[([]|\$/.test(value||'');
@@ -169,25 +182,28 @@ function figure(q){
 function hasChoice(q,i){
  return !!(q.options?.[i]||q.option_figures?.[i]?.length)
 }
-function choiceText(text){
- return text.replace(/^[A-O][.、．]\s*/,'').trim()
+function choiceText(text,index){
+ const value=text.trim();
+ if(value[0]!==String.fromCharCode(65+index)||/^[A-O][、.．]\s*[A-O](?:$|[、，,和与及或都均])/.test(value))return value;
+ return value.replace(/^[A-O][.、．]\s*/,'').trim()
 }
-function choiceItem(q,i,chosen,key,seen){
+function choiceItem(q,i,chosen,key,seen,position=i){
  if(!hasChoice(q,i))return '';
- const letter=String.fromCharCode(65+i),sel=chosen.includes(letter),right=seen&&key.includes(letter);
+ const original=String.fromCharCode(65+i),letter=String.fromCharCode(65+position);
+ const sel=chosen.includes(original),right=seen&&key.includes(original);
  const mark=seen?(right?'hit':sel?'miss':''):sel?'picked':'';
- const text=choiceText(q.options[i]);
+ const text=choiceText(q.options[i],i);
  const photos=pictureGroup(q.option_figures?.[i],letter+' 选项图');
  const control=`<button type="button" class="optionbtn ${mark}" data-do="select:${letter}" aria-pressed="${sel}" ${seen?'disabled':''}${text?'':' aria-label="选择 '+letter+'"'}>
   <span class="letter ${q.is_multi?'multi':''}">${letter}</span>${text?'<span class="choiceCopy">'+richText(text)+'</span>':''}${right?ic('Check'):seen&&sel?ic('X'):sel?ic('CircleCheck'):''}</button>`;
  // Keep the preview buttons separate from the answer button, even after answers are locked.
  return photos?`<div class="pictureChoice ${mark}${text?'':' imageOnly'}">${control}${photos}</div>`:control
 }
-function reviewOptions(q){
- return (q.options||[]).map((text,i)=>{
+function reviewOptions(q,order){
+ return orderedChoices(q,order).map((i,position)=>{
   if(!hasChoice(q,i))return '';
-  const letter=String.fromCharCode(65+i);
-  return '<p><b>'+letter+'.</b> '+richText(choiceText(text))+'</p>'+pictureGroup(q.option_figures?.[i],letter+' 选项图')
+  const letter=String.fromCharCode(65+position),text=q.options[i];
+  return '<p><b>'+letter+'.</b> '+richText(choiceText(text,i))+'</p>'+pictureGroup(q.option_figures?.[i],letter+' 选项图')
  }).join('')
 }
 function openPicture(thumb){
@@ -262,13 +278,30 @@ document.addEventListener('click',e=>{
  if(thumb)openPicture(thumb)
 });
 
+let activeSince=0;
+function recordTime(){
+ if(run&&activeSince){
+  const r=rowNow();
+  r.spentMs=(r.spentMs||0)+Math.max(0,Date.now()-activeSince)
+ }
+ activeSince=document.hidden?0:Date.now()
+}
 function startQuiz(qs,name,mode,old=null){
  if(!qs.length)return tell('本次没有可练习的题目');
  if(pop.open)pop.close();
  run={id:old?.id||null,at:Math.min(old?.current_index||0,qs.length-1),mode,name,started:Date.now(),elapsed:old?.data[0]?.seconds||0,rows:qs.map((q,i)=>{
  const src=old?.data[i]||{};
- return {question:q,done:src.done??!!src.correctAns,marked:false,isCorrect:false,userAns:'',draft:isText(q)?Array(blanks(q)).fill(''):[],...src}
+ const row={question:q,done:src.done??!!src.correctAns,marked:false,isCorrect:false,userAns:'',draft:isText(q)?Array(blanks(q)).fill(''):[],...src};
+ // A legacy session without order always used the original options.
+ if(q.options?.length)row.order=old?orderedChoices(q,src.order):choiceOrder(q);
+ if(isSubjective(q)){
+  const points=answerPoints(q);
+  row.checks=points.map((_,j)=>src.checks?.[j]??row.isCorrect);
+  row.revealedCount=mode==='背题'?0:points.length
+ }
+ return row
  })};
+ activeSince=document.hidden?0:Date.now();
  saveDirty=false;pending=Promise.resolve();screen='quiz';header();
  if(!location.hash.startsWith('#resume=')&&location.hash!=='#view=quiz')history.pushState({},'','./#view=quiz');
  if(old?.id)history.replaceState({},'','./#resume='+old.id);
@@ -297,11 +330,16 @@ function syncSave(){
 }
 let inputVersion=0;
 function saveSoon(){if(isStudy())return;inputVersion++;saveDirty=true;clearTimeout(delaySave);if($('#saveState'))$('#saveState').textContent='正在保存…';delaySave=setTimeout(syncSave,450)}
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&screen==='quiz'&&saveDirty)syncSave()});
+document.addEventListener('visibilitychange',()=>{
+ if(screen!=='quiz')return;
+ recordTime();
+ if(document.hidden&&saveDirty)syncSave()
+});
 window.addEventListener('beforeunload',e=>{if(screen==='quiz'&&saveDirty){e.preventDefault();e.returnValue=''}});
 function jump(i){
  if(locked||i<0||i>=run.rows.length)return;focusSlot=0;
  if(pop.open)pop.close();
+ recordTime();
  run.at=i;renderQuiz();if(run.id||saveDirty)syncSave()
 }
 function sheet(){
@@ -311,10 +349,10 @@ function sheet(){
  ${button('end',isStudy()?'结束背题':'结束练习','CheckCheck','outline full')}`
 }
 function showStem(q){return richText(q.content,!!q.blank_count)}
-function questionInputs(q,r,seen){
+function questionInputs(q,r,seen,study=isStudy()){
  if(isText(q)){
-  if(isStudy())return '';
-  const vals=r.done?r.userAns.split('|||'):r.draft;
+  if(study)return '';
+  const vals=r.done?(isSubjective(q)?[r.userAns]:r.userAns.split('|||')):r.draft;
   const label=q.description?.split(' · ')[1]||'';
   const formula=/[∗δ=⁴]/.test(q.correct_answer);
   return `${label?'<small class="orderhint">'+esc(label.replace('分组不限序','每两空一组，组内顺序不限'))+'</small>':''}
@@ -322,30 +360,66 @@ function questionInputs(q,r,seen){
  ${!seen&&formula?'<div class="symbols">'+['δ','ω','τ','²','⁴','−','+','∗','(',')','='].map(c=>button('symbol:'+c,c,null,'small')).join('')+'</div>':''}`;
  }
  const chosen=r.done?(r.userAns||'').split(''):r.draft;
- let key=(r.correctAns||q.correct_answer||'').toUpperCase();
- if(q.qtype.includes('判断'))key=humanAnswer(q,key)==='正确'?'A':'B';
- return `${q.option_figures?'<div class="pictureHint">点击图片放大，点选项字母或文字作答</div>':''}<div class="options">${(q.options||[]).map((s,i)=>{
-  return choiceItem(q,i,chosen,key,seen)
+ const key=choiceKey(r.correctAns||q.correct_answer||'',q.options||[],q.qtype);
+ return `${q.option_figures?'<div class="pictureHint">点击图片放大，点选项字母或文字作答</div>':''}<div class="options">${orderedChoices(q,r.order).map((i,pos)=>{
+  return choiceItem(q,i,chosen,key,seen,pos)
  }).join('')}</div>`
 }
-function renderQuiz(){
+function pointChecklist(q,r,prefix='point'){
+ const points=answerPoints(q),n=points.length;
+ const visible=Math.min(n,r.revealedCount??n);
+ const right=points.filter((_,i)=>r.checks?.[i]).length;
+ const weak=points.map((_,i)=>r.checks?.[i]?'':i+1).filter(Boolean);
+ const score=pointScore(q,r.checks)+(q.score?' / '+q.score+' 分':'%');
+ const heading=visible===n?'已掌握 '+right+' / '+n+'　自评 '+score:'已揭晓 '+visible+' / '+n;
+ const list=points.slice(0,visible).map((point,i)=>{
+  const checked=!!r.checks?.[i];
+  const label='<span class="pointTick">'+(checked?ic('Check',16):'')+'</span><span class="pointIndex">'+(i+1)+'</span><span>'+richText(point)+'</span>';
+  const cls='pointItem'+(checked?' mastered':'');
+  return prefix?`<button type="button" role="checkbox" aria-checked="${checked}" class="${cls}" data-do="${esc(prefix)}:${i}">${label}</button>`:
+   `<div class="${cls}">${label}</div>`
+ }).join('');
+ return `<div class="pointChecklist"><strong aria-live="polite">${heading}</strong>${prefix&&visible?'<small>勾选自己答出的要点，每条等分。</small>':''}
+ ${list}${visible===n&&weak.length?'<small class="pointWeak">待巩固　第 '+weak.join('、')+' 点</small>':''}</div>`
+}
+function subjectiveFeedback(q,r){
+ const study=isStudy(),n=answerPoints(q).length;
+ const pending=study&&r.revealedCount<n;
+ const intro=study?'回忆答案后，逐条核对要点。':r.isCorrect?'全部要点已掌握':r.manual?'继续巩固未勾选的要点':'对照答案自评，全部勾选后计为答对。';
+ const reveal=pending?button('revealPoint',r.revealedCount?'揭晓下一要点':'揭晓第 1 点',null,'small primary')+
+  (n-r.revealedCount>1?button('revealPoint:all','全部揭晓',null,'small outline'):''):'';
+ const reset=study&&r.revealedCount?button('revealPoint:reset','重新背诵','RotateCcw','small link'):'';
+ const mark=study?'':button('correct',r.isCorrect?'全部取消':'全部掌握',null,'small link');
+ return `<div class="pointHeader"><span>${intro}</span>${mark}</div>${pointChecklist(q,r)}
+ ${reveal||reset?'<div class="actions pointActions">'+reveal+reset+'</div>':''}
+ ${pending?'':analysisHTML(q,r,false)}`
+}
+function feedbackHTML(q,r){
+ if(isSubjective(q))return subjectiveFeedback(q,r);
+ const status=r.isCorrect?'回答正确':'回答有误';
+ const verdict=isStudy()?'':`<div class="verdict">${ic(r.isCorrect?'CheckCircle2':'CircleX')}<strong>${status}${r.manual?'（自评）':''}</strong><span class="grow"></span>${button('correct',r.isCorrect?'标为错题':'我答对了',null,'small link')}</div>`;
+ return verdict+analysisHTML(q,r)
+}
+function renderQuiz(keepPosition=false){
  const r=rowNow(),q=r.question,seen=r.done||isStudy();
  if(isStudy())r.done=true;
  const done=countDone(),n=run.rows.length,last=run.at===n-1;
  const firstMiss=run.rows.findIndex(a=>!a.done);
- const inputHint=isText(q)?(q.blank_count?'Tab 切换输入框　 Enter 切换或提交':'Enter 换行'):choiceShortcutHint(q)+'　 Enter 提交';
- const flagKey=hasChoice(q,5)?'Shift + F':'F';
+ const keys=quizKeys(),enterKey=keyTitle(keys.enter);
+ const inputHint=isText(q)?(q.blank_count?'Tab 切换输入框　 Enter 切换或提交':'Enter 换行'):choiceShortcutHint(q)+'　 '+enterKey+' 提交';
+ const flagKey=keyTitle(keys.flag==='F'&&hasChoice(q,5)?'Shift+F':keys.flag);
  const next=done===n&&seen&&!isStudy()?'查看结果':last?(firstMiss>=0?'回到未做题':'完成'):'下一题';
  main.innerHTML=`<div class="quizbar">${button('leave',isStudy()?'返回':'暂停练习','ArrowLeft','link muted')}<span class="runname">${esc(run.name)}</span><span class="grow"></span>${!isStudy()?'<button id="saveState" class="hint" data-do="save">'+(run.id?'进度已保存':'')+'</button>':''}${ic('Timer',17)} <span id="timer">${watch()}</span>${button('sheet','答题卡','ListChecks','outline small sheetToggle')}</div>
  <div class="quizgrid"><article class="card quiz"><div class="qline"><span class="seq"><b>${run.at+1}</b> / ${n}</span><span class="qtag">${esc(q.qtype)}</span><small>${esc(meta(q))}${q.score?'　'+q.score+' 分':''}</small><span class="grow"></span>${tool('flag',r.marked?'取消标记':'标记待复习','Flag',r.marked?'flagged':'')}</div>
  <div class="stem">${showStem(q)}</div>${figure(q)}<div id="inputs">${questionInputs(q,r,seen)}</div>
- ${seen?`<section class="feedback ${isStudy()?'read':r.isCorrect?'ok':'oops'}">${isStudy()?'':`<div class="verdict">${ic(r.isCorrect?'CheckCircle2':'CircleX')}<strong>${q.qtype==='简答题'&&!r.manual&&!r.isCorrect?'请对照答案自评，暂记为错题':r.isCorrect?'回答正确':'回答有误'}${r.manual?'（自评）':''}</strong><span class="grow"></span>${button('correct',r.isCorrect?'标为错题':'我答对了',null,'small link')}</div>`}${analysisHTML(q,r)}</section>`:''}
+ ${window.personalTools?.(q,seen)||''}
+ ${seen?`<section class="feedback ${isStudy()?'read':r.isCorrect?'ok':'oops'}">${feedbackHTML(q,r)}</section>`:''}
  <div class="quizfoot">${button('prev','上一题','ChevronLeft','outline',run.at===0?'disabled':'')}<span class="grow"></span>
- ${!seen?button('show','看答案',null,'muted link','aria-keyshortcuts="Control+Enter" title="看答案 (Ctrl + Enter)"'):''}
+ ${!seen?button('show','看答案',null,'muted link','aria-keyshortcuts="'+keys.show.replace('Ctrl','Control')+'" title="看答案 ('+keyTitle(keys.show)+')"'):''}
  ${seen?button('next',next+ic('ArrowRight'),null,'primary'):button('submit','提交答案',null,'primary','id="submit"')}</div></article>
  <aside class="card sheet">${sheet()}</aside></div>
-  <div class="shortcuts">${ic('Keyboard',16)}${seen?'Enter 继续':inputHint+'　 Ctrl + Enter 看答案'}　 ← → 切题　 ${flagKey} 标记</div>`;
- updateSubmit();window.scrollTo({top:0,behavior:'instant'});
+  <div class="shortcuts">${ic('Keyboard',16)}<span>${seen?enterKey+' 继续':inputHint+'　 '+keyTitle(keys.show)+' 看答案'}　 ${keyTitle(keys.prev)} ${keyTitle(keys.next)} 切题　 ${flagKey} 标记</span>${button('keySettings','快捷键设置',null,'small link')}</div>`;
+ updateSubmit();if(!keepPosition)window.scrollTo({top:0,behavior:'instant'});
  if($('.box.current')){const grid=$('.squares'),b=$('.box.current');grid.scrollTop=Math.max(0,b.offsetTop-grid.offsetTop-100)}
 }
 function updateSubmit(){const r=rowNow();if($('#submit'))$('#submit').disabled=locked||!r.draft.length||r.draft.some(s=>!s.trim())}
@@ -353,7 +427,9 @@ let focusSlot=0;
 main.addEventListener('focusin',e=>{if(e.target.matches('.blank'))focusSlot=+e.target.dataset.pos});
 main.addEventListener('input',e=>{if(screen==='quiz'&&e.target.matches('.blank')){rowNow().draft[+e.target.dataset.pos]=e.target.value;updateSubmit();saveSoon()}});
 function selectOption(letter){
- const r=rowNow(),q=r.question;if(locked||r.done||isText(q)||!hasChoice(q,letter.charCodeAt(0)-65))return;
+ const r=rowNow(),q=r.question;
+ letter=originalLetter(letter,r.order);
+ if(locked||r.done||isText(q)||!hasChoice(q,letter.charCodeAt(0)-65))return;
  r.draft=q.is_multi?(r.draft.includes(letter)?r.draft.filter(k=>k!==letter):[...r.draft,letter].sort()):[letter];
  $('#inputs').innerHTML=questionInputs(q,r,false);updateSubmit();saveSoon()
 }
@@ -364,18 +440,47 @@ async function submit(reveal=false){
  locked=true;updateSubmit();clearTimeout(delaySave);
  try{
   const ans=reveal?'':row.draft.join(isText(q)?'|||':'');
-  const result=await api('submit','POST',{question_id:q.id,user_answer:ans,snapshot:q});
+  recordTime();
+  const seconds=Math.round((row.spentMs||0)/1000);
+  const checks=isSubjective(q)?answerPoints(q).map(()=>false):undefined;
+  if(checks&&evaluate(q,ans).is_correct)checks.fill(true);
+  const result=await api('submit','POST',{question_id:q.id,user_answer:ans,snapshot:q,seconds,checks});
+  if(checks)row.checks=checks;
   Object.assign(row,{done:true,userAns:ans,correctAns:result.correct_answer,parts:result.display_parts,flags:result.blank_results,isCorrect:result.is_correct,record:result.record_id,archived:!!result.archived});
   renderQuiz();saveDirty=true;await syncSave();
   const a=$('.feedback');if(a&&a.getBoundingClientRect().bottom>window.innerHeight-55)a.scrollIntoView({behavior:'instant',block:'start'})
  }finally{locked=false;updateSubmit()}
 }
-async function correct(){
- let r=rowNow();if(!r.done||locked)return;
- const val=!r.isCorrect;
- if(r.record&&!r.archived)await api('review','POST',{record_id:r.record,question_id:r.question.id,is_correct:val});
- r.isCorrect=val;r.manual=true;renderQuiz();await syncSave();
- if(!r.record)tell('已更新本次练习的自评')
+function revealPoint(how){
+ const r=rowNow(),q=r.question;
+ if(!isStudy()||!isSubjective(q))return;
+ const n=answerPoints(q).length;
+ if(how==='reset'){r.checks.fill(false);r.revealedCount=0;r.isCorrect=false}
+ else r.revealedCount=how==='all'?n:Math.min(n,r.revealedCount+1);
+ $('.feedback',main).innerHTML=subjectiveFeedback(q,r);
+ const focus=r.revealedCount===0?'revealPoint':'point:'+(r.revealedCount-1);
+ $('[data-do="'+focus+'"]',main)?.focus({preventScroll:true})
+}
+async function correct(index){
+ const r=rowNow();
+ if(!r.done||locked)return;
+ const checks=isSubjective(r.question)?r.checks.slice():undefined;
+ if(index!==undefined){
+  if(!checks||!Number.isInteger(index)||index<0||index>=r.revealedCount)return;
+  checks[index]=!checks[index]
+ }else checks?.fill(!r.isCorrect);
+ const val=checks?checks.every(Boolean):!r.isCorrect;
+ locked=true;
+ try{
+  if(r.record&&!r.archived)await api('review','POST',{record_id:r.record,question_id:r.question.id,is_correct:val,checks});
+  if(checks)r.checks=checks;
+  r.isCorrect=val;r.manual=true;
+  renderQuiz(true);
+  if(index!==undefined)$('[data-do="point:'+index+'"]',main)?.focus({preventScroll:true});
+  if(isStudy())return;
+  saveDirty=true;await syncSave();
+  if(!r.record)tell('已更新本次练习的自评')
+ }finally{locked=false}
 }
 async function pause(){
  if(locked)return;
@@ -394,9 +499,9 @@ async function finish(){
   if(!done){location.assign('./');return}
  }
  run.complete=true;saveDirty=true;await syncSave();if(saveDirty){run.complete=false;return}
- clearInterval(timerRef);screen='result';header();history.replaceState({},'','./#view=history');
+ clearInterval(timerRef);screen='result';await refresh();header();history.replaceState({},'','./#view=result');
  const miss=run.rows.filter(r=>r.done&&!r.isCorrect),marked=run.rows.filter(r=>r.marked);
- main.innerHTML=`<article class="card finish"><div class="score" style="--score:${rate(right,done)}%"><b>${rate(right,done)}%</b></div><h1>本次练习完成</h1><p class="muted">已答 ${done} / ${n}　 答对 ${right} 题　 用时 ${watch()}</p><div class="actions">${miss.length?button('retry','重练错题 '+miss.length,'RotateCcw','primary'):''}${marked.length?button('marked','重练标记 '+marked.length,'Flag','outline'):''}${button('details:'+run.id,'查看答卷','FileText','outline')}${button('reload','回到首页','House','link')}</div></article>`;
+ main.innerHTML=`<article class="card finish"><div class="score" style="--score:${rate(right,done)}%"><b>${rate(right,done)}%</b></div><h1>本次练习完成</h1><p class="muted">已答 ${done} / ${n}　 答对 ${right} 题　 用时 ${watch()}</p><div class="actions">${miss.length?button('retry','重练错题 '+miss.length,'RotateCcw','primary'):''}${marked.length?button('marked','重练标记 '+marked.length,'Flag','outline'):''}${button('details:'+run.id,'查看答卷','FileText','outline')}${button('reload','回到首页','House','link')}</div>${studyHub.nextStep(run.rows)}</article>`;
  window.scrollTo(0,0)
 }
 async function next(){
@@ -407,26 +512,95 @@ async function next(){
  if(i>=0)return jump(i);
  return finish()
 }
+const actionKeys={enter:'提交或继续',show:'看答案',prev:'上一题',next:'下一题',flag:'标记待复习'};
+const defaultKeys={enter:'Enter',show:'Ctrl+Enter',prev:'ArrowLeft',next:'ArrowRight',flag:'F'};
+for(let i=0;i<digitKeys.length;i++)defaultKeys['digit'+i]=digitKeys[i];
+const availableKeys=['Enter','Ctrl+Enter','Shift+Enter','Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown',
+ ...digitKeys,...'PQRSTUVWXYZ',...[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(c=>'Shift+'+c)];
+function keyTitle(value){
+ const icons={ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',Space:'空格'};
+ return icons[value]||value.replace('+',' + ')
+}
+function keyLabel(action){return actionKeys[action]||'选项 '+String.fromCharCode(65+Number(action.slice(5)))}
+function keyConflict(keys){
+ const used=new Map();
+ for(const name of Object.keys(defaultKeys)){
+  const value=keys[name];
+  if(!availableKeys.includes(value)&&!(name==='flag'&&value==='F'))return '请选择可用快捷键';
+  if(used.has(value))return keyLabel(used.get(value))+' 和 '+keyLabel(name)+' 不能同时使用 '+keyTitle(value);
+  used.set(value,name)
+ }
+ return keys.flag==='F'&&used.has('Shift+F')?'使用 F 标记时，Shift + F 需要保留给有 F 选项的题目。':''
+}
+function quizKeys(){
+ try{
+  const keys={...defaultKeys,...JSON.parse(localStorage.getItem('tk.keys'))};
+  return keyConflict(keys)?defaultKeys:keys
+ }catch{return defaultKeys}
+}
+function keySettings(){
+ const keys=quizKeys();
+ const field=name=>{
+  const values=name==='flag'?['F',...availableKeys]:availableKeys;
+  return `<label><span>${keyLabel(name)}</span><select name="${name}">${values.map(v=>'<option value="'+v+'"'+(keys[name]===v?' selected':'')+'>'+keyTitle(v)+'</option>').join('')}</select></label>`
+ };
+ modal('练习快捷键',`<form id="keySettings">
+ <p class="subtle">可按字母 A–O 选择选项。标记设为 F 时，遇到有 F 选项的题请用 Shift + F 标记。</p>
+ <div class="keyFields">${Object.keys(actionKeys).map(field).join('')}</div>
+ <details><summary>自定义前 10 个选项的按键</summary><div class="keyFields">${[...digitKeys].map((_,i)=>field('digit'+i)).join('')}</div></details>
+ <p class="subtle">在作答框内保留文字输入、光标移动和 Enter 换行或切换。Ctrl + Enter 可在框内使用。</p>
+ <div role="alert" class="keyError"></div><div class="foot"><button type="reset" class="btn link">恢复默认</button>
+ <span class="grow"></span>${button('close','取消',null,'outline')}<button class="btn primary">保存</button></div></form>`);
+ const form=$('#keySettings',pop);
+ const draft=()=>Object.fromEntries(new FormData(form));
+ const validate=()=>{
+  const error=keyConflict(draft());
+  $('.keyError',form).textContent=error;
+  $('.primary',form).disabled=!!error;
+  return !error
+ };
+ form.onchange=validate;
+ form.onreset=e=>{
+  e.preventDefault();
+  for(const [name,key] of Object.entries(defaultKeys))form.elements.namedItem(name).value=key;
+  validate()
+ };
+ form.onsubmit=e=>{
+  e.preventDefault();
+  if(!validate())return;
+  try{localStorage.setItem('tk.keys',JSON.stringify(draft()))}
+  catch{$('.keyError',form).textContent='浏览器无法保存设置，请检查本机存储。';return}
+  pop.close();
+  if(screen==='quiz'&&run)renderQuiz(true);
+  tell('快捷键已保存')
+ }
+}
+function keyChord(e){
+ if(e.altKey||e.metaKey||e.isComposing)return '';
+ const key=e.key===' '?'Space':e.key.length===1?e.key.toUpperCase():e.key;
+ return (e.ctrlKey?'Ctrl+':'')+(e.shiftKey?'Shift+':'')+key
+}
+function customAction(e,q){
+ const keys=quizKeys(),chord=keyChord(e);
+ if(keys.flag==='F'){
+  if(chord==='Shift+F')return 'flag';
+  if(chord==='F'&&hasChoice(q,5))return ''
+ }
+ return Object.keys(actionKeys).find(name=>keys[name]===chord)||''
+}
+function keyboardChoice(e,q){
+ const keys=quizKeys(),chord=keyChord(e);
+ if(!chord||customAction(e,q))return '';
+ const index=[...digitKeys].findIndex((_,i)=>keys['digit'+i]===chord);
+ if(index>=0)return digitOptions(q)[index]||'';
+ if(!e.ctrlKey&&/^[A-O]$/i.test(e.key)&&hasChoice(q,e.key.toUpperCase().charCodeAt(0)-65))return e.key.toUpperCase();
+ return ''
+}
 function keyboard(e){
  if(e.altKey||e.metaKey||e.isComposing||!run)return;
- if(e.ctrlKey){
-  if(e.key!=='Enter'||e.shiftKey)return;
-  e.preventDefault();
-  if(locked||e.repeat||rowNow().done||isStudy())return;
-  $('[data-do="show"]',main)?.click();
-  const confirm=$('#confirm .primary',pop);
-  if(confirm){
-   // Holding the shortcut must not confirm the wrong-answer warning.
-   confirm.addEventListener('keydown',ev=>{
-    if(ev.key==='Enter'&&(ev.repeat||ev.ctrlKey))ev.preventDefault()
-   });
-   confirm.focus()
-  }
-  return
- }
- if(locked||e.repeat)return;
- if(e.target.matches('input,textarea')){
-  if(e.key==='Enter'&&e.target.tagName!=='TEXTAREA'){
+ const q=rowNow().question,action=customAction(e,q);
+ if(e.target.closest('input,textarea,select,[contenteditable]')&&!e.ctrlKey){
+  if(!locked&&!e.repeat&&e.key==='Enter'&&!e.shiftKey&&e.target.matches('input.blank')){
    e.preventDefault();
    if(rowNow().done)return eventMap.next().catch(x=>tell(x.message));
    const n=+e.target.dataset.pos;
@@ -434,18 +608,33 @@ function keyboard(e){
   }
   return
  }
- if(e.key==='Enter'&&e.target.closest('button,a,summary'))return;
- if(e.key==='Enter'){e.preventDefault();(rowNow().done?next():submit()).catch(x=>tell(x.message))}
- else if(e.key==='ArrowLeft')jump(run.at-1);
- else if(e.key==='ArrowRight')jump(run.at+1);
- else if(/^[0-9]$/.test(e.key)){
-  const letter=digitOptions(rowNow().question)[digitKeys.indexOf(e.key)];
-  if(letter)selectOption(letter)
+ if(!e.ctrlKey&&['Enter',' '].includes(e.key)&&e.target.closest('button,a,summary'))return;
+ if(action==='show'){
+  e.preventDefault();
+  if(locked||e.repeat||rowNow().done||isStudy())return;
+  $('[data-do="show"]',main)?.click();
+  const confirm=$('#confirm .primary',pop);
+  if(confirm){
+   // Holding the shortcut must not confirm the wrong-answer warning.
+   confirm.addEventListener('keydown',ev=>{
+    if(['Enter',' '].includes(ev.key)&&(ev.repeat||ev.ctrlKey||ev.shiftKey))ev.preventDefault()
+   });
+   confirm.focus()
+  }
+  return
  }
- else if(e.key.toUpperCase()==='F'&&(e.shiftKey||!hasChoice(rowNow().question,5)))eventMap.flag();
- else if(/^[a-o]$/i.test(e.key))selectOption(e.key.toUpperCase())
+ if(locked||e.repeat)return;
+ const letter=keyboardChoice(e,q);
+ if(!action&&!letter)return;
+ e.preventDefault();
+ if(action==='enter')(rowNow().done?next():submit()).catch(x=>tell(x.message));
+ else if(action==='prev')jump(run.at-1);
+ else if(action==='next')jump(run.at+1);
+ else if(action==='flag')eventMap.flag();
+ else if(letter)selectOption(letter)
 }
-Object.assign(eventMap,{resume:id=>resume(+id),select:selectOption,submit:()=>submit(),show:()=>submit(true),correct,save:syncSave,leave:pause,
+Object.assign(eventMap,{resume:id=>resume(+id),select:selectOption,submit:()=>submit(),show:()=>submit(true),correct:()=>correct(),save:syncSave,leave:pause,
+ keySettings,revealPoint,point:i=>correct(+i),
  flag:()=>{if(locked)return;rowNow().marked=!rowNow().marked;renderQuiz();if(!isStudy())saveSoon()},sheet:()=>modal('本次练习',sheet()),jump:i=>jump(+i),next,prev:()=>jump(run.at-1),end:finish,
  retry:()=>startQuiz(run.rows.filter(r=>r.done&&!r.isCorrect).map(r=>r.question),run.name.split(' · ')[0]+' · 重练错题','错题'),
  marked:()=>startQuiz(run.rows.filter(r=>r.marked).map(r=>r.question),run.name.split(' · ')[0]+' · 标记重练','标记'),
