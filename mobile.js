@@ -129,6 +129,7 @@ function settings(){
  modal('设置与备份','<div class="settings">'+readiness()+
  '<h3>题库与答题记录</h3><p>仅保存在当前设备的这个浏览器中。换设备、换浏览器或清除网站数据前，请先导出备份。请勿使用无痕窗口保存进度。</p>'+
  '<div class="actions saveOps">'+button('backup','导出备份','Download','primary',banks.length||sessions.length?'':'disabled')+button('restore','恢复备份','History','outline')+'</div>'+pasteLink(true)+
+ (banks.length?'<div class="mergeEntry">'+button('merge','合并进度','History','outline small')+'<span>从旧备份补入记录，保留本机题库。</span></div>':'')+
  '<h3>添加到手机桌面</h3><p>iPhone 用 Safari 打开，点分享，再选“添加到主屏幕”。安卓可在浏览器菜单里选择“安装应用”或“添加到主屏幕”。请从桌面图标打开后再导入。</p>'+
  '<h3>离线练习</h3><p>首次请联网打开，等上方提示“已可离线使用”。浏览器可能在空间不足时清理数据，请保留题库文件和最近的备份。</p>'+
  button('format','查看题库格式','FileText','link small')+'</div>')
@@ -162,7 +163,7 @@ async function chooseFile(restore=false){
   // Some browsers consume the tap even when they cannot open the document picker.
   await closeImportDialog();
   modal('选择文件','<p>无法直接打开文件管理器，可以改用浏览器的菜单选择 .json 文件。</p><div class="foot">'+
-   button('close','取消',null,'outline')+button(restore?'pickBackup':'pickBank','继续选文件','Folder','primary')+'</div>');
+   button('close','取消',null,'outline')+button(restore==='merge'?'pickMerge':restore?'pickBackup':'pickBank','继续选文件','Folder','primary')+'</div>');
   return
  }
  return importFile(file,restore)
@@ -216,24 +217,95 @@ async function importFile(file,restore=false,error=null){
   let data;
   try{data=JSON.parse((await file.text()).replace(/^\uFEFF/,''))}catch{throw Error(error?'无法解析 JSON，请检查是否复制了完整内容，去掉多余的说明文字。':'文件无法读取，请选择 JSON 格式的题库或备份。')}
   let msg;
+  if(screen==='quiz'&&!isStudy()&&(saveDirty||run?.id)){
+   await syncSave();if(saveDirty)throw Error('练习还没有保存，请保存后再试。')
+  }
   if(data?.format==='tk.backup'||restore){
    const clean=libraryStore.validateBackup(data);
-   await closeImportDialog();
-   const info='备份中有 '+clean.banks.length+' 个题库和 '+clean.sessions.length+' 条练习记录。恢复会替换当前浏览器中的全部题库和进度。';
-   if(!await ask('恢复备份',info,'确认恢复',null,true))return;
-   await libraryStore.restore(clean);selection=[];localStorage.removeItem('tk.bank');msg='已恢复备份和练习记录';
+   if(restore==='merge'||banks.length){
+    const merged=await libraryStore.mergeBackup(clean,rows=>mergePreview(rows,'backup',restore!=='merge'));
+    if(!merged)return;
+    if(merged!=='restore'){
+     selection=[merged.id];localStorage.setItem('tk.bank',merged.id);
+     msg='已合并进度，新增 '+merged.added+' 次作答、'+merged.imported+' 份答卷'+(merged.extended?'，更新 '+merged.extended+' 份答卷':'')
+    }
+   }
+   if(!msg){
+    await closeImportDialog();
+    const info='备份中有 '+clean.banks.length+' 个题库和 '+clean.sessions.length+' 条练习记录。恢复会替换当前浏览器中的全部题库和进度。';
+    if(!await ask('恢复备份',info,'确认恢复',null,true))return;
+    await libraryStore.restore(clean);selection=[];localStorage.removeItem('tk.bank');msg='已恢复备份和练习记录';
+   }
   }else{
-   const result=await libraryStore.install(data);
+   const result=await libraryStore.install(data,rows=>mergePreview(rows,'bank'));
+   if(!result)return;
    selection=[result.id];localStorage.setItem('tk.bank',result.id);
-   msg=result.duplicate?'题库已存在，保留原有进度':'已导入 '+result.count+' 道题';
+   msg=result.updated?'已保留进度，新增 '+result.added+' 题，共 '+result.count+' 题':result.duplicate?'题库已存在，保留原有进度':'已导入 '+result.count+' 道题';
   }
   if(pop.open)pop.close();
   await refresh();setDefaults();history.replaceState({},'','./');home();tell(msg)
  }catch(e){
   const message=e instanceof TypeError?'内容不完整，请检查题库或备份。':e.message;
   if(error&&error.isConnected&&pop.open){error.textContent=message;return}
-  modal('未能导入','<p>'+esc(message)+'</p><div class="foot">'+button(restore?'pasteBackup':'pasteBank',restore?'粘贴备份':'粘贴 JSON',null,'outline')+button('close','知道了',null,'primary')+'</div>')
+  modal('未能导入','<p>'+esc(message)+'</p><div class="foot">'+button(restore==='merge'?'mergePaste':restore?'pasteBackup':'pasteBank',restore?'粘贴备份':'粘贴 JSON',null,'outline')+button('close','知道了',null,'primary')+'</div>')
  }
+}
+function openMerge(){
+ modal('合并进度','<div class="mergeBox"><h3>把旧备份的记录带到本机</h3>'+
+ '<p>先导入新版题库，再选择之前导出的「题库备份」文件。核对匹配结果后再合并，其他题库不会被替换。</p>'+
+ '<div class="mergeTip">旧进度还在这台设备上？在「题库管理」选择新版题库文件，点「保留进度更新」即可。</div>'+
+ pickerHint()+'<div class="mergeActions">'+button('mergePick','选择旧备份','Folder','primary')+button('mergePaste','粘贴备份','ClipboardList','outline')+'</div></div>')
+}
+document.addEventListener('DOMContentLoaded',()=>{
+ Object.assign(eventMap,{merge:openMerge,mergePick:()=>chooseFile('merge'),pickMerge:()=>chooseWithInput('merge'),mergePaste:()=>pasteJSON('merge')})
+});
+async function mergePreview(rows,kind,allowRestore=false){
+ await closeImportDialog();
+ const update=kind==='bank';
+ const pair=row=>update?row.from.bank.name+' · '+row.from.items.length+' 题':
+  row.from.bank.name+'（'+row.from.items.length+' 题）→ '+row.to.bank.name+'（'+row.to.items.length+' 题）';
+ const pick=rows.length>1?'<label class="mergeSelect">'+(update?'选一个本机题库更新':'选择备份题库 → 本机题库')+
+  '<select id="mergePair">'+rows.map((row,i)=>'<option value="'+i+'">'+esc(pair(row))+'（匹配 '+row.pairs.size+' 题）</option>').join('')+'</select></label>':'';
+ const alt=update?'<button class="btn outline" id="mergeAlt">另存为新题库</button>':
+  allowRestore?'<button class="btn link muted" id="mergeAlt">改用完整恢复</button>':'';
+ const actions=rows.length?'<button class="btn primary" id="mergeOK">'+(update?'保留进度更新':'确认合并')+'</button>':'';
+ modal(update?'发现已有题目':'合并进度','<div class="mergeBox">'+pick+'<div id="mergeInfo" aria-live="polite"></div>'+
+  '<div class="mergeActions">'+actions+alt+button('close',rows.length?'取消':'关闭',null,'link muted')+'</div></div>');
+ const selector=$('#mergePair'),info=$('#mergeInfo');
+ const current=()=>rows[Number(selector?.value||0)];
+ const metric=(n,t)=>'<div><b>'+n+'</b><span>'+t+'</span></div>';
+ function show(){
+  if(!rows.length){
+   info.innerHTML='<p>本机没有找到能匹配的题目。请先导入对应的新版题库，或检查文件是否来自同一套题。</p><div class="mergeTip">本机内容未改动。范围、题型、题干、选项、配图和答案需要一致。</div>';
+   return
+  }
+  const {from,to,pairs,done,both,ambiguous}=current();
+  const count=pairs.size,extra=to.items.length-count,left=from.items.length-count;
+  const label=(hint,obj)=>'<div class="mergeName"><span>'+hint+'</span><strong>'+esc(obj.bank.name)+'</strong><span>'+obj.items.length+' 题</span></div>';
+  let body=label(update?'本机':'备份',from)+label(update?'文件':'本机',to);
+  if(update){
+   body+='<div class="mergeStats">'+metric(count,'匹配旧题')+metric(extra,'新增题目')+metric(done,'已练保留')+'</div>'+
+    '<p>更新后共 <b>'+(to.items.length+left)+'</b> 题。保留原有的作答记录、错题和标记。新增题目从未做开始。</p>';
+   if(left)body+='<p class="mergeWarning">有 '+left+' 道旧题未匹配，将保留在末尾。题号冲突时为旧题分配空闲编号。</p>';
+   body+='<div class="mergeTip">按内容匹配。选项顺序、题目配图或答案变了，会作为新题。要分开练习，可以另存为新题库。</div>'
+  }else{
+   body+='<div class="mergeStats">'+metric(count,'匹配题目')+metric(done-both,'补入已练')+metric(both,'两边已练')+'</div>'+
+    '<p>只把匹配题目的作答、错题和答卷标记合入本机，不替换题库。相同记录会去重。</p>';
+   if(left)body+='<p class="mergeWarning">备份中 '+left+' 道题未匹配'+(ambiguous?'，其中 '+ambiguous+' 道重复题无法区分':'')+'。这些题及其记录将跳过，混合答卷只保留匹配部分。</p>';
+   if(both)body+='<label class="mergeSelect">两边都做过时，当前对错和错题状态以哪边为准？<select id="mergePriority"><option value="local">以本机为准</option><option value="file">以备份为准</option></select></label>';
+   body+='<div class="mergeTip">本机其他题库和未匹配的进度保持原样。'+(both?'旧版记录缺少每次作答的时间，请按实际情况选择。':'')+'</div>'
+  }
+  info.innerHTML=body
+ }
+ if(selector)selector.onchange=show;
+ show();
+ return new Promise(resolve=>{
+  let answer=null;
+  pop.addEventListener('close',()=>resolve(answer),{once:true});
+  const ok=$('#mergeOK'),other=$('#mergeAlt');
+  if(ok)ok.onclick=()=>{answer=update?current():{plan:current(),preferFile:$('#mergePriority')?.value==='file'};pop.close()};
+  if(other)other.onclick=()=>{answer=update?'new':'restore';pop.close()}
+ })
 }
 async function downloadBackup(){
  if(screen==='quiz'&&!isStudy()&&(saveDirty||run?.id)){await syncSave();if(saveDirty)return}

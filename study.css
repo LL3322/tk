@@ -509,3 +509,35 @@ nav a{font-size:13px}.filters select{font-size:14px}.recinfo{font-size:14px}.rec
  .optionbtn:has(.formula){gap:8px;padding-inline:10px}
 }
 @media(max-width:335px){.choiceCopy>.formula:only-child .katex{font-size:1.02em}}
+
+/* Preview matched questions before writing to the device. */
+.mergeEntry{display:flex;align-items:center;gap:12px;color:var(--sub);font-size:13px;margin-top:14px}
+.mergeEntry .btn{flex-shrink:0}
+.mergeBox{color:var(--sub);font-size:14px;overflow-wrap:anywhere}
+.mergeBox h3,.mergeBox p b{color:var(--ink)}
+.mergeBox h3{font-size:16px;margin:0 0 8px}
+.mergeBox p{margin:0 0 13px;line-height:1.65}
+.mergeName{display:flex;align-items:baseline;gap:11px;margin:6px 0}
+.mergeName strong{font-size:15px;color:var(--ink);min-width:0;flex:1}
+.mergeName span{font-size:13px;flex-shrink:0}
+.mergeStats{margin:18px 0 15px;display:grid;grid-template-columns:repeat(3,1fr);background:var(--tint);border-radius:14px;padding:14px 0}
+.mergeStats div{display:grid;justify-items:center;gap:5px}
+.mergeStats div+div{border-left:1px solid var(--line)}
+.mergeStats b{font-size:24px;color:var(--link);line-height:1.2;font-variant-numeric:tabular-nums}
+.mergeStats span{font-size:13px}
+.mergeTip{font-size:13px;border-radius:11px;background:var(--soft);padding:12px 14px;line-height:1.6}
+.mergeWarning{color:var(--amber);font-size:13px}
+.mergeSelect{display:block;font-weight:550;margin-bottom:16px;color:var(--ink)}
+.mergeSelect select{display:block;margin-top:7px;max-width:100%;width:100%;font-weight:400;text-overflow:ellipsis;font-size:14px;min-height:44px}
+.mergeActions{margin-top:18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.mergeActions .btn.link.muted:last-child{margin-left:auto}
+.fileActions{flex-wrap:wrap}
+@media(max-width:510px){
+ .mergeActions{display:grid;grid-template-columns:1fr;gap:9px}
+ .mergeActions .btn.link.muted:last-child{margin:0}
+ .mergeEntry{gap:8px}
+ .mergeStats span,.mergeName span{font-size:12px}
+ .mergeName{gap:8px}
+ .mergeStats b{font-size:21px}
+ .mergeEntry .btn{padding:9px 11px}
+}

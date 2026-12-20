@@ -97,23 +97,224 @@ const libraryStore=(()=>{
   if(explanation_figures.length)item.explanation_figures=explanation_figures;
   return item
  }
- async function install(data){
+ // Compare the material that affects grading. A sequence number alone is never identity.
+ function matchKey(q){
+  const rule=q.qtype==='填空题'?['前两空顺序不限','分组不限序','顺序不限'].find(x=>q.description.includes(x)):'';
+  return JSON.stringify([q.scope,q.qtype,q.content.trim(),q.options,q.correct_answer.trim(),rule,
+   q.figure||'',q.figures||[],q.option_figures||[]])
+ }
+ function banksByContent(state){
+  const byId=new Map(state.banks.map(b=>[b.id,{bank:b,items:[],index:new Map(),done:new Set()}]));
+  const ids=new Map();
+  for(const q of state.questions){
+   const b=byId.get(q.subject_id);if(!b)continue;
+   b.items.push(q);ids.set(q.id,b);
+   const key=matchKey(q);
+   if(!b.index.has(key))b.index.set(key,[]);
+   b.index.get(key).push(q)
+  }
+  for(const r of state.results)ids.get(r.qid)?.done.add(r.qid);
+  return [...byId.values()]
+ }
+ function matchBanks(from,to){
+  const pairs=new Map();
+  let ambiguous=0;
+  const lhs=from.index.size<=to.index.size?from.index:to.index;
+  for(const key of lhs.keys()){
+   const a=from.index.get(key),b=to.index.get(key);
+   if(!a||!b)continue;
+   if(a.length===1&&b.length===1){pairs.set(a[0].id,b[0].id);continue}
+   // Repeated stems require a unique source label on both sides.
+   const labels=items=>{
+    const m=new Map();
+    for(const q of items)if(q.description)m.set(q.description,m.has(q.description)?null:q);
+    return m
+   };
+   const left=labels(a),right=labels(b);
+   for(const q of a){
+    const t=right.get(q.description);
+    if(t&&left.get(q.description)===q)pairs.set(q.id,t.id);
+    else ambiguous++
+   }
+  }
+  if(!pairs.size)return;
+  let done=0,both=0;
+  for(const [id,qid] of pairs)if(from.done.has(id)){done++;if(to.done.has(qid))both++}
+  return {from,to,pairs,ambiguous,done,both}
+ }
+ function candidates(sources,targets){
+  const rows=[];
+  for(const a of sources)for(const b of targets){
+   const row=matchBanks(a,b);
+   if(row)rows.push(row)
+  }
+  return rows.sort((a,b)=>b.pairs.size-a.pairs.size||
+   Number(b.from.bank.name===b.to.bank.name)-Number(a.from.bank.name===a.to.bank.name)||b.done-a.done)
+ }
+ function unchanged(s,prior){
+  need(JSON.stringify(s)===JSON.stringify(prior),'预览后本机记录已变化，请重新选择文件。')
+ }
+ function sameBank(s,qs){
+  const material=JSON.stringify(qs);
+  for(const bank of s.banks){
+   const old=s.questions.filter(q=>q.subject_id===bank.id).map(({id,subject_id,...rest})=>rest);
+   if(JSON.stringify(old)===material)return {id:bank.id,name:bank.name,count:qs.length,duplicate:true}
+  }
+ }
+ function updateBank(s,plan){
+  const {from,to,pairs}=plan,id=from.bank.id;
+  const known=new Map([...pairs].map(([old,num])=>[num,old]));
+  const used=new Set(to.items.map(q=>q.number));
+  const next=to.items.map(({id:num,subject_id,...q})=>({id:known.get(num)||s.next++,subject_id:id,...q}));
+  // Never discard old-only questions or change the ids referenced by practice sessions.
+  let spare=1;
+  for(const q of from.items)if(!pairs.has(q.id)){
+   let number=q.number;
+   if(used.has(number)){while(used.has(spare))spare++;number=spare++}
+   used.add(number);next.push({...q,number})
+  }
+  need(next.length<=10000,'合并后超过单个题库 10000 题的上限，请分开导入。');
+  const at=s.questions.findIndex(q=>q.subject_id===id);
+  s.questions=[...s.questions.slice(0,at),...next,...s.questions.slice(at).filter(q=>q.subject_id!==id)];
+  validateBackup({format:'tk.backup',version:1,state:s});
+  return {id,count:next.length,updated:true,added:to.items.length-pairs.size,retained:plan.done}
+ }
+ async function install(data,pick){
   need(data?.format==='tk.bank'&&data.version===1,'请选择 .json 手机题库或备份文件。');
   const name=label(data.name),qs=list(data.questions,10000).map(question);
   need(qs.length&&new Set(qs.map(q=>q.number)).size===qs.length,'题库为空或存在重复题号。');
   await checkPictures(qs);
-  return transact(true,s=>{
-   const material=JSON.stringify(qs);
-   for(const bank of s.banks){
-    const old=s.questions.filter(q=>q.subject_id===bank.id).map(({id,subject_id,...rest})=>rest);
-    if(JSON.stringify(old)===material)return {id:bank.id,name:bank.name,count:qs.length,duplicate:true}
+  if(pick){
+   const prior=await transact(false,s=>s);
+   const dup=sameBank(prior,qs);if(dup)return dup;
+   const file=banksByContent({banks:[{id:1,name}],questions:qs.map(q=>({id:q.number,...q,subject_id:1})),results:[]});
+   const rows=candidates(banksByContent(prior),file).filter(x=>!x.ambiguous);
+   if(rows.length){
+    const choice=await pick(rows);
+    if(!choice)return;
+    if(choice!=='new'){
+     need(rows.includes(choice));
+     return transact(true,s=>{unchanged(s,prior);return updateBank(s,choice)})
+    }
    }
+  }
+  return transact(true,s=>{
+   const duplicate=sameBank(s,qs);if(duplicate)return duplicate;
    let title=name,n=2;
    while(s.banks.some(b=>b.name===title))title=name.slice(0,235)+' ('+(n++)+')';
    const id=s.next++;
    s.banks.push({id,name:title,group_id:1});
    for(const q of qs)s.questions.push({id:s.next++,subject_id:id,...q});
    return {id,name:title,count:qs.length}
+  })
+ }
+ // A backup's numeric ids only have meaning inside that file. Map both kinds of
+ // references before appending any history, and deduplicate repeated imports.
+ function attempts(state,map){
+  const linked=new Map(),rows=[];
+  const records=new Map(state.results.map(r=>[r.id,r.qid]));
+  for(const x of state.sessions){
+   const data=[];let at=0;
+   for(const [i,r] of x.data.entries()){
+    const qid=map.get(r.qid);
+    if(!qid)continue;
+    const record=records.get(r.record)===r.qid?r.record:0;
+    // Two devices may have given different answers in the very same saved slot.
+    // Treat that slot as a single attempt and use the chosen side for its answer.
+    if(record)linked.set(record,JSON.stringify([x.created_at,x.mode,qid]));
+    if(i<x.current_index)at++;
+    data.push({...r,qid,record})
+   }
+   if(!data.length)continue;
+   data[0].seconds=x.data[0].seconds;
+   rows.push({...x,data,current_index:Math.min(at,data.length-1)})
+  }
+  const counts=new Map(),entries=[];
+  for(const r of state.results){
+   const qid=map.get(r.qid);if(!qid)continue;
+   // Older records may survive deletion of their session. Use an occurrence
+   // count for those, so repeated imports never multiply their wrong counts.
+   const base=linked.get(r.id)||JSON.stringify([qid,r.right]);
+   const n=(counts.get(base)||0)+1;counts.set(base,n);
+   entries.push({key:base+'#'+n,r,qid})
+  }
+  return {rows,entries}
+ }
+ function sessionIdentity(x){
+  return JSON.stringify([x.created_at,x.mode,x.data.map(r=>r.qid)])
+ }
+ function mergeRecords(s,backup,plan,preferFile){
+  const {pairs,to,from}=plan;
+  const existing=attempts(s,new Map([...pairs.values()].map(id=>[id,id])));
+  const incoming=attempts(backup,pairs);
+  const seen=new Map(existing.entries.map(t=>[t.key,t.r]));
+  const ids=new Map(),added=[],latest=new Map();
+  for(const {key,r,qid} of incoming.entries){
+   let dest=seen.get(key);
+   if(!dest){
+    dest={...r,id:s.next++,qid};added.push(dest)
+   }else if(preferFile){
+    dest.right=r.right;dest.removed=r.removed
+   }
+   ids.set(r.id,dest.id);latest.set(qid,dest)
+  }
+  // Results have no timestamps. Their array order, not the numeric id,
+  // determines the current status. Keep local status unless explicitly changed.
+  if(preferFile){
+   const last=new Set(latest.values());
+   s.results=[...s.results.filter(r=>!last.has(r)),...added.filter(r=>!last.has(r)),...last]
+  }else if(added.length)s.results=added.concat(s.results);
+  const sessions=new Map(),targetIds=new Set(pairs.values());
+  for(const x of s.sessions){
+   const data=x.data.filter(r=>targetIds.has(r.qid));
+   if(!data.length)continue;
+   const key=sessionIdentity({...x,data});
+   if(!sessions.has(key))sessions.set(key,x)
+  }
+  let imported=0,extended=0;
+  for(const x of incoming.rows){
+   const key=sessionIdentity(x);
+   const data=x.data.map(r=>({...r,record:ids.get(r.record)||0}));
+   const prior=sessions.get(key);
+   if(prior){
+    // Compare just the selected bank, preserving any other part of a mixed session.
+    const mixed=prior.data.length!==data.length;
+    let changed=false,slot=0;
+    const full=prior.data.map((local,i)=>{
+     if(!targetIds.has(local.qid))return local;
+     const file=data[slot++];
+     const choose=file.done&&!local.done || file.done===local.done&&
+      (preferFile||!local.done&&!local.draft.some(Boolean)&&file.draft.some(Boolean));
+     const row={...(choose?file:local),marked:file.marked||local.marked,seconds:mixed&&i?local.seconds:Math.max(file.seconds,local.seconds)};
+     if(JSON.stringify(row)!==JSON.stringify(local))changed=true;
+     return row
+    });
+    if(changed||preferFile||x.is_complete&&!prior.is_complete){
+     const advance=!mixed&&(preferFile||x.data.filter(r=>r.done).length>prior.data.filter(r=>r.done).length);
+     const current_index=advance?x.current_index:prior.current_index;
+     const copy=packSession({...prior,data:full,current_index,is_complete:prior.is_complete||(!mixed&&x.is_complete)},prior.id,prior.created_at);
+     if(JSON.stringify(prior)!==JSON.stringify(copy)){Object.assign(prior,copy);extended++}
+    }
+    continue
+   }
+   let name=x.name;
+   if(name.startsWith(from.bank.name+' · '))name=(to.bank.name+name.slice(from.bank.name.length)).slice(0,4000);
+   const item=packSession({...x,name,data},s.next++,x.created_at);
+   s.sessions.push(item);sessions.set(key,item);imported++
+  }
+  if(imported)s.sessions.sort((a,b)=>Date.parse(b.created_at+'Z')-Date.parse(a.created_at+'Z'));
+  validateBackup({format:'tk.backup',version:1,state:s});
+  return {id:to.bank.id,added:added.length,imported,extended,matched:pairs.size}
+ }
+ async function mergeBackup(backup,pick){
+  const prior=await transact(false,s=>s);
+  const plans=candidates(banksByContent(backup),banksByContent(prior));
+  const choice=await pick(plans);
+  if(!choice||choice==='restore')return choice;
+  need(plans.includes(choice.plan));
+  return transact(true,s=>{
+   unchanged(s,prior);
+   return mergeRecords(s,backup,choice.plan,choice.preferFile===true)
   })
  }
  function packSession(data,id,created_at){
@@ -235,7 +436,7 @@ const libraryStore=(()=>{
   api:(path,method='GET',data)=>transact(method!=='GET',s=>route(s,path,method,data)),
   summary:()=>transact(false,s=>['groups','overview','sessions'].map(path=>route(s,path,'GET'))),
   backup:()=>transact(false,state=>({format:'tk.backup',version:1,created:new Date().toISOString(),state})),
-  restore:async state=>{await checkPictures(state.questions);return transact(true,s=>Object.assign(s,state))},validateBackup,install
+  restore:async state=>{await checkPictures(state.questions);return transact(true,s=>Object.assign(s,state))},validateBackup,install,mergeBackup
  }
 })();
 const api=libraryStore.api;
