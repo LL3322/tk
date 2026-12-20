@@ -322,16 +322,17 @@ function renderQuiz(){
  const firstMiss=run.rows.findIndex(a=>!a.done);
  const digits=digitOptions(q);
  const choiceHint=digits?`1–${digits.length} 选 A–${digits.at(-1)}，也可按字母键`:'字母键选择选项';
+ const inputHint=isText(q)?(q.blank_count?'Tab 切换输入框　 Enter 切换或提交':'Enter 换行'):choiceHint+'　 Enter 提交';
  const next=done===n&&seen&&!isStudy()?'查看结果':last?(firstMiss>=0?'回到未做题':'完成'):'下一题';
  main.innerHTML=`<div class="quizbar">${button('leave',isStudy()?'返回':'暂停练习','ArrowLeft','link muted')}<span class="runname">${esc(run.name)}</span><span class="grow"></span>${!isStudy()?'<button id="saveState" class="hint" data-do="save">'+(run.id?'进度已保存':'')+'</button>':''}${ic('Timer',17)} <span id="timer">${watch()}</span>${button('sheet','答题卡','ListChecks','outline small sheetToggle')}</div>
  <div class="quizgrid"><article class="card quiz"><div class="qline"><span class="seq"><b>${run.at+1}</b> / ${n}</span><span class="qtag">${esc(q.qtype)}</span><small>${esc(meta(q))}${q.score?'　'+q.score+' 分':''}</small><span class="grow"></span>${tool('flag',r.marked?'取消标记':'标记待复习','Flag',r.marked?'flagged':'')}</div>
  <div class="stem">${showStem(q)}</div>${figure(q)}<div id="inputs">${questionInputs(q,r,seen)}</div>
  ${seen?`<section class="feedback ${isStudy()?'read':r.isCorrect?'ok':'oops'}">${isStudy()?'':`<div class="verdict">${ic(r.isCorrect?'CheckCircle2':'CircleX')}<strong>${q.qtype==='简答题'&&!r.manual&&!r.isCorrect?'请对照答案自评，暂记为错题':r.isCorrect?'回答正确':'回答有误'}${r.manual?'（自评）':''}</strong><span class="grow"></span>${button('correct',r.isCorrect?'标为错题':'我答对了',null,'small link')}</div>`}${analysisHTML(q,r)}</section>`:''}
  <div class="quizfoot">${button('prev','上一题','ChevronLeft','outline',run.at===0?'disabled':'')}<span class="grow"></span>
- ${!seen?button('show','看答案',null,'muted link'):''}
+ ${!seen?button('show','看答案',null,'muted link','aria-keyshortcuts="Control+Enter" title="看答案 (Ctrl + Enter)"'):''}
  ${seen?button('next',next+ic('ArrowRight'),null,'primary'):button('submit','提交答案',null,'primary','id="submit"')}</div></article>
  <aside class="card sheet">${sheet()}</aside></div>
- <div class="shortcuts">${ic('Keyboard',16)}${isText(q)?'Tab 切换输入框':choiceHint}　 Enter 提交或继续　 ← → 切题　 F 标记</div>`;
+ <div class="shortcuts">${ic('Keyboard',16)}${seen?'Enter 继续':inputHint+'　 Ctrl + Enter 看答案'}　 ← → 切题　 F 标记</div>`;
  updateSubmit();window.scrollTo({top:0,behavior:'instant'});
  if($('.box.current')){const grid=$('.squares'),b=$('.box.current');grid.scrollTop=Math.max(0,b.offsetTop-grid.offsetTop-100)}
 }
@@ -395,7 +396,23 @@ async function next(){
  return finish()
 }
 function keyboard(e){
- if(e.altKey||e.ctrlKey||e.metaKey||e.isComposing||locked||e.repeat||!run)return;
+ if(e.altKey||e.metaKey||e.isComposing||!run)return;
+ if(e.ctrlKey){
+  if(e.key!=='Enter'||e.shiftKey)return;
+  e.preventDefault();
+  if(locked||e.repeat||rowNow().done||isStudy())return;
+  $('[data-do="show"]',main)?.click();
+  const confirm=$('#confirm .primary',pop);
+  if(confirm){
+   // Holding the shortcut must not confirm the wrong-answer warning.
+   confirm.addEventListener('keydown',ev=>{
+    if(ev.key==='Enter'&&(ev.repeat||ev.ctrlKey))ev.preventDefault()
+   });
+   confirm.focus()
+  }
+  return
+ }
+ if(locked||e.repeat)return;
  if(e.target.matches('input,textarea')){
   if(e.key==='Enter'&&e.target.tagName!=='TEXTAREA'){
    e.preventDefault();
