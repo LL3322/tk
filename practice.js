@@ -286,12 +286,24 @@ function recordTime(){
  }
  activeSince=document.hidden?0:Date.now()
 }
-function startQuiz(qs,name,mode,old=null){
+function occurrenceBadge(r){
+ if(!r?.copies)return '';
+ const text='出现 '+r.copies+' 次';
+ return r.sources?.length?button('occurrences',text+ic('ChevronDown',13),null,'repeatCount','aria-label="'+text+'，查看来源"'):'<span class="repeatCount">'+text+'</span>'
+}
+function showOccurrences(){
+ const {copies,sources}=rowNow();
+ const list=sources.map(s=>'<li>'+esc(s)+'</li>').join('');
+ modal('所选范围内出现 '+copies+' 次',`<p class="muted">含本题，共少练 ${copies-1} 道重复题。只记录当前这道题的作答，其他原题记录保持不变。</p>
+ <ul class="repeatList">${list}</ul>${sources.length<copies?'<small>仅列出前 '+sources.length+' 条来源</small>':''}`)
+}
+function startQuiz(qs,name,mode,old=null,occurrences=null){
  if(!qs.length)return tell('本次没有可练习的题目');
  if(pop.open)pop.close();
  run={id:old?.id||null,at:Math.min(old?.current_index||0,qs.length-1),mode,name,started:Date.now(),elapsed:old?.data[0]?.seconds||0,rows:qs.map((q,i)=>{
- const src=old?.data[i]||{};
+ const src=old?.data[i]||{},info=occurrences?.[i];
  const row={question:q,done:src.done??!!src.correctAns,marked:false,isCorrect:false,userAns:'',draft:isText(q)?Array(blanks(q)).fill(''):[],...src};
+ if(info?.copies){row.copies=info.copies;if(info.sources)row.sources=info.sources}
  // A legacy session without order always used the original options.
  if(q.options?.length)row.order=old?orderedChoices(q,src.order):choiceOrder(q);
  if(isSubjective(q)){
@@ -310,6 +322,7 @@ function startQuiz(qs,name,mode,old=null){
 }
 function elapsed(){return run.elapsed+Math.round((Date.now()-run.started)/1000)}
 function watch(){let s=elapsed();return [Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':')}
+function retryRows(rows,name,mode){startQuiz(rows.map(r=>r.question),name,mode,null,rows)}
 async function resume(id){
  const old=await api('sessions/'+id);
  if(old.is_complete){historyPage();return details(id)}
@@ -382,6 +395,12 @@ function pointChecklist(q,r,prefix='point'){
  return `<div class="pointChecklist"><strong aria-live="polite">${heading}</strong>${prefix&&visible?'<small>勾选自己答出的要点，每条等分。</small>':''}
  ${list}${visible===n&&weak.length?'<small class="pointWeak">待巩固　第 '+weak.join('、')+' 点</small>':''}</div>`
 }
+function selfGradeButton(r,subjective=false){
+ const label=subjective?'全部掌握':'我答对了';
+ if(r.isCorrect)return button('correct',subjective?'全部取消':'标为错题',null,'small link');
+ const key=quizKeys().accept;
+ return button('correct',label,null,'small link','aria-keyshortcuts="'+esc(key.replace('Ctrl','Control'))+'" title="'+label+' ('+esc(keyTitle(key))+')"')
+}
 function subjectiveFeedback(q,r){
  const study=isStudy(),n=answerPoints(q).length;
  const pending=study&&r.revealedCount<n;
@@ -389,7 +408,7 @@ function subjectiveFeedback(q,r){
  const reveal=pending?button('revealPoint',r.revealedCount?'揭晓下一要点':'揭晓第 1 点',null,'small primary')+
   (n-r.revealedCount>1?button('revealPoint:all','全部揭晓',null,'small outline'):''):'';
  const reset=study&&r.revealedCount?button('revealPoint:reset','重新背诵','RotateCcw','small link'):'';
- const mark=study?'':button('correct',r.isCorrect?'全部取消':'全部掌握',null,'small link');
+ const mark=study?'':selfGradeButton(r,true);
  return `<div class="pointHeader"><span>${intro}</span>${mark}</div>${pointChecklist(q,r)}
  ${reveal||reset?'<div class="actions pointActions">'+reveal+reset+'</div>':''}
  ${pending?'':analysisHTML(q,r,false)}`
@@ -397,7 +416,7 @@ function subjectiveFeedback(q,r){
 function feedbackHTML(q,r){
  if(isSubjective(q))return subjectiveFeedback(q,r);
  const status=r.isCorrect?'回答正确':'回答有误';
- const verdict=isStudy()?'':`<div class="verdict">${ic(r.isCorrect?'CheckCircle2':'CircleX')}<strong>${status}${r.manual?'（自评）':''}</strong><span class="grow"></span>${button('correct',r.isCorrect?'标为错题':'我答对了',null,'small link')}</div>`;
+ const verdict=isStudy()?'':`<div class="verdict">${ic(r.isCorrect?'CheckCircle2':'CircleX')}<strong>${status}${r.manual?'（自评）':''}</strong><span class="grow"></span>${selfGradeButton(r)}</div>`;
  return verdict+analysisHTML(q,r)
 }
 function renderQuiz(keepPosition=false){
@@ -407,18 +426,19 @@ function renderQuiz(keepPosition=false){
  const firstMiss=run.rows.findIndex(a=>!a.done);
  const keys=quizKeys(),enterKey=keyTitle(keys.enter);
  const inputHint=isText(q)?(q.blank_count?'Tab 切换输入框　 Enter 切换或提交':'Enter 换行'):choiceShortcutHint(q)+'　 '+enterKey+' 提交';
+ const acceptHint=seen&&!isStudy()&&!r.isCorrect?'　 '+keyTitle(keys.accept)+(isSubjective(q)?' 全部掌握':' 我答对了'):'';
  const flagKey=keyTitle(keys.flag==='F'&&hasChoice(q,5)?'Shift+F':keys.flag);
  const next=done===n&&seen&&!isStudy()?'查看结果':last?(firstMiss>=0?'回到未做题':'完成'):'下一题';
  main.innerHTML=`<div class="quizbar">${button('leave',isStudy()?'返回':'暂停练习','ArrowLeft','link muted')}<span class="runname">${esc(run.name)}</span><span class="grow"></span>${!isStudy()?'<button id="saveState" class="hint" data-do="save">'+(run.id?'进度已保存':'')+'</button>':''}${ic('Timer',17)} <span id="timer">${watch()}</span>${button('sheet','答题卡','ListChecks','outline small sheetToggle')}</div>
  <div class="quizgrid"><article class="card quiz"><div class="qline"><span class="seq"><b>${run.at+1}</b> / ${n}</span><span class="qtag">${esc(q.qtype)}</span><small>${esc(meta(q))}${q.score?'　'+q.score+' 分':''}</small><span class="grow"></span>${tool('flag',r.marked?'取消标记':'标记待复习','Flag',r.marked?'flagged':'')}</div>
- <div class="stem">${showStem(q)}</div>${figure(q)}<div id="inputs">${questionInputs(q,r,seen)}</div>
+ <div class="stem">${showStem(q)}${occurrenceBadge(r)}</div>${figure(q)}<div id="inputs">${questionInputs(q,r,seen)}</div>
  ${window.personalTools?.(q,seen)||''}
  ${seen?`<section class="feedback ${isStudy()?'read':r.isCorrect?'ok':'oops'}">${feedbackHTML(q,r)}</section>`:''}
  <div class="quizfoot">${button('prev','上一题','ChevronLeft','outline',run.at===0?'disabled':'')}<span class="grow"></span>
  ${!seen?button('show','看答案',null,'muted link','aria-keyshortcuts="'+keys.show.replace('Ctrl','Control')+'" title="看答案 ('+keyTitle(keys.show)+')"'):''}
  ${seen?button('next',next+ic('ArrowRight'),null,'primary'):button('submit','提交答案',null,'primary','id="submit"')}</div></article>
  <aside class="card sheet">${sheet()}</aside></div>
-  <div class="shortcuts">${ic('Keyboard',16)}<span>${seen?enterKey+' 继续':inputHint+'　 '+keyTitle(keys.show)+' 看答案'}　 ${keyTitle(keys.prev)} ${keyTitle(keys.next)} 切题　 ${flagKey} 标记</span>${button('keySettings','快捷键设置',null,'small link')}</div>`;
+  <div class="shortcuts">${ic('Keyboard',16)}<span>${seen?enterKey+' 继续'+esc(acceptHint):inputHint+'　 '+keyTitle(keys.show)+' 看答案'}　 ${keyTitle(keys.prev)} ${keyTitle(keys.next)} 切题　 ${flagKey} 标记</span>${button('keySettings','快捷键设置',null,'small link')}</div>`;
  updateSubmit();if(!keepPosition)window.scrollTo({top:0,behavior:'instant'});
  if($('.box.current')){const grid=$('.squares'),b=$('.box.current');grid.scrollTop=Math.max(0,b.offsetTop-grid.offsetTop-100)}
 }
@@ -512,12 +532,13 @@ async function next(){
  if(i>=0)return jump(i);
  return finish()
 }
-const actionKeys={enter:'提交或继续',show:'看答案',prev:'上一题',next:'下一题',flag:'标记待复习'};
-const defaultKeys={enter:'Enter',show:'Ctrl+Enter',prev:'ArrowLeft',next:'ArrowRight',flag:'F'};
+const actionKeys={enter:'提交或继续',show:'看答案',accept:'我答对了',prev:'上一题',next:'下一题',flag:'标记待复习'};
+const defaultKeys={enter:'Enter',show:'Ctrl+Enter',accept:"'",prev:'ArrowLeft',next:'ArrowRight',flag:'F'};
 for(let i=0;i<digitKeys.length;i++)defaultKeys['digit'+i]=digitKeys[i];
-const availableKeys=['Enter','Ctrl+Enter','Shift+Enter','Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown',
+const availableKeys=["'",'Enter','Ctrl+Enter','Shift+Enter','Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown',
  ...digitKeys,...'PQRSTUVWXYZ',...[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(c=>'Shift+'+c)];
 function keyTitle(value){
+ if(value==="'")return "' 单引号";
  const icons={ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',Space:'空格'};
  return icons[value]||value.replace('+',' + ')
 }
@@ -548,7 +569,7 @@ function keySettings(){
  <p class="subtle">可按字母 A–O 选择选项。标记设为 F 时，遇到有 F 选项的题请用 Shift + F 标记。</p>
  <div class="keyFields">${Object.keys(actionKeys).map(field).join('')}</div>
  <details><summary>自定义前 10 个选项的按键</summary><div class="keyFields">${[...digitKeys].map((_,i)=>field('digit'+i)).join('')}</div></details>
- <p class="subtle">在作答框内保留文字输入、光标移动和 Enter 换行或切换。Ctrl + Enter 可在框内使用。</p>
+ <p class="subtle">答案揭晓后，“我答对了”也可用于主观题的“全部掌握”。再次按键不会取消。作答框内保留文字输入，Ctrl + Enter 可在框内使用。</p>
  <div role="alert" class="keyError"></div><div class="foot"><button type="reset" class="btn link">恢复默认</button>
  <span class="grow"></span>${button('close','取消',null,'outline')}<button class="btn primary">保存</button></div></form>`);
  const form=$('#keySettings',pop);
@@ -577,7 +598,7 @@ function keySettings(){
 }
 function keyChord(e){
  if(e.altKey||e.metaKey||e.isComposing)return '';
- const key=e.key===' '?'Space':e.key.length===1?e.key.toUpperCase():e.key;
+ const key=e.code==='Quote'||['‘','’','＇'].includes(e.key)?"'":e.key===' '?'Space':e.key.length===1?e.key.toUpperCase():e.key;
  return (e.ctrlKey?'Ctrl+':'')+(e.shiftKey?'Shift+':'')+key
 }
 function customAction(e,q){
@@ -609,6 +630,12 @@ function keyboard(e){
   return
  }
  if(!e.ctrlKey&&['Enter',' '].includes(e.key)&&e.target.closest('button,a,summary'))return;
+ if(action==='accept'){
+  if(!rowNow().done||rowNow().isCorrect||isStudy())return;
+  e.preventDefault();
+  if(!locked&&!e.repeat)$('[data-do="correct"]',main)?.click();
+  return
+ }
  if(action==='show'){
   e.preventDefault();
   if(locked||e.repeat||rowNow().done||isStudy())return;
@@ -633,10 +660,10 @@ function keyboard(e){
  else if(action==='flag')eventMap.flag();
  else if(letter)selectOption(letter)
 }
-Object.assign(eventMap,{resume:id=>resume(+id),select:selectOption,submit:()=>submit(),show:()=>submit(true),correct:()=>correct(),save:syncSave,leave:pause,
+Object.assign(eventMap,{occurrences:showOccurrences,resume:id=>resume(+id),select:selectOption,submit:()=>submit(),show:()=>submit(true),correct:()=>correct(),save:syncSave,leave:pause,
  keySettings,revealPoint,point:i=>correct(+i),
  flag:()=>{if(locked)return;rowNow().marked=!rowNow().marked;renderQuiz();if(!isStudy())saveSoon()},sheet:()=>modal('本次练习',sheet()),jump:i=>jump(+i),next,prev:()=>jump(run.at-1),end:finish,
- retry:()=>startQuiz(run.rows.filter(r=>r.done&&!r.isCorrect).map(r=>r.question),run.name.split(' · ')[0]+' · 重练错题','错题'),
- marked:()=>startQuiz(run.rows.filter(r=>r.marked).map(r=>r.question),run.name.split(' · ')[0]+' · 标记重练','标记'),
+ retry:()=>retryRows(run.rows.filter(r=>r.done&&!r.isCorrect),run.name.split(' · ')[0]+' · 重练错题','错题'),
+ marked:()=>retryRows(run.rows.filter(r=>r.marked),run.name.split(' · ')[0]+' · 标记重练','标记'),
  symbol:c=>{let input=$$('.blank')[focusSlot]||$('.blank');if(input){input.focus();input.setRangeText(c,input.selectionStart,input.selectionEnd,'end');input.dispatchEvent(new Event('input',{bubbles:true}))}}
 });

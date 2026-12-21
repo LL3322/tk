@@ -6,7 +6,7 @@ function solution(q,r){
  return `<div class="sol">${figure(q)}${reviewOptions(q,r?.order)}${r?'<div class="student">你的答案　'+richText(reviewAnswer(q,r)||'未作答')+'</div>':''}${analysisHTML(q,r)}</div>`
 }
 function entry(q,r,buttons='',prefix=''){
- return `<details class="entry"><summary><div><small>${prefix}${markName(q)}</small><div class="stemsm">${richText(q.content)}</div></div>${ic('ChevronDown',17)}</summary>${solution(q,r)}${buttons?'<div class="entryops">'+buttons+'</div>':''}</details>`
+ return `<details class="entry"><summary><div><small>${prefix}${markName(q)}${r?.copies?'　出现 '+r.copies+' 次':''}</small><div class="stemsm">${richText(q.content)}</div></div>${ic('ChevronDown',17)}</summary>${solution(q,r)}${buttons?'<div class="entryops">'+buttons+'</div>':''}</details>`
 }
 function fieldSearch(id,placeholder){return `<label class="search">${ic('Search')}<input type="search" id="${id}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"></label>`}
 const contains=(q,t)=>[q.content,q.scope,q.tags,q.lesson?.title,meta(q),q.qtype,...(q.options||[])].join(' ').toLowerCase().includes(t.toLowerCase());
@@ -60,8 +60,8 @@ async function details(id){
  const detail=await api('sessions/'+id);
  const all=detail.data,miss=all.filter(r=>(r.done??!!r.correctAns)&&!r.isCorrect);
  modal(detail.name,`<div class="actions reviewops">${button('redoSession','全部重练','RotateCcw','primary small')}${miss.length?button('redoMiss','只练错题 '+miss.length,null,'outline small'):''}</div>`+all.map((r,i)=>entry(r.question,r,'','<em>'+((r.done??!!r.correctAns)?r.isCorrect?'答对':'答错':'未答')+'</em>　')).join(''),'wide');
- eventMap.redoSession=()=>startQuiz(all.map(r=>r.question),detail.name+' · 重练','重练');
- eventMap.redoMiss=()=>startQuiz(miss.map(r=>r.question),detail.name+' · 错题','重练')
+ eventMap.redoSession=()=>retryRows(all,detail.name+' · 重练','重练');
+ eventMap.redoMiss=()=>retryRows(miss,detail.name+' · 错题','重练')
 }
 async function deleteSessions(ids){
  if(!ids.length)return tell('请先勾选练习记录');

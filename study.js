@@ -61,6 +61,24 @@ function pickList(){
  return bankItems().filter(q=>(!scopes.length||scopes.includes(q.scope))&&(!kinds.length||kinds.includes(q.type))
  &&(scopeMode==='全部'||scopeMode==='未做'&&q.status==='new'||scopeMode==='错题'&&q.status==='wrong'||scopeMode==='题号'&&q.number>=range[0]&&q.number<=range[1]))
 }
+function uniquePractice(items){
+ const grouped=new Map();
+ for(const q of items){
+  const key=q.practiceGroup??'single-'+q.id;
+  if(!grouped.has(key))grouped.set(key,[]);
+  grouped.get(key).push(q)
+ }
+ const multi=new Set(items.map(q=>q.bank)).size>1;
+ return Array.from(grouped.values(),group=>{
+  if(group.length===1)return group[0];
+  const chosen=group.find(q=>q.status==='wrong')||group[0];
+  const sources=group.slice(0,24).map(q=>[
+   multi?titleOf(q.bank):'',scopeLabel(q.scope),'题库编号 '+q.number
+  ].filter(Boolean).join(' · ').slice(0,512));
+  return {...chosen,copies:group.length,sources}
+ })
+}
+const dedupOn=()=>localStorage.getItem('tk.dedup')==='1';
 const years=()=>uniq(bankItems().map(q=>q.scope));
 const scopeLabel = v => (v||'未分范围').replace(/^(\d{4})(春|秋|外发)?$/,(all,y,t)=>y+' 年'+(t==='外发'?'外发卷':t?t+'季':''));
 const qTypeLabel = v=>v.replace('项选择题','选题').replace(/题$/,'');
@@ -104,14 +122,17 @@ function renderConfig(){
  ${scopeMode==='题号'?'<div class="option"><label>题号</label><div class="flex"><input aria-label="第几题开始" id="lo" type="number" min="1" value="'+range[0]+'"> 至 <input aria-label="最后一题" id="hi" type="number" min="1" value="'+range[1]+'"></div></div>':''}
  <div class="option"><label>模式</label><div class="chips modes">${['随机','顺序','背题'].map((v,i)=>button('mode:'+v, v,['Shuffle','ListOrdered','Eye'][i],'chip'+(v===mode?' on':''),'aria-pressed="'+(v===mode)+'"')).join('')}</div></div>
  <div class="option"><label for="amount">题量</label><div class="chips count">${[10,20,0].map(x=>choice('limit',x,x?x+' 题':'全部',limit===x)).join('')}<input id="amount" placeholder="自定" aria-label="自定题数" value="${[10,20,0].includes(limit)?'':limit}" type="number" min="1" max="500"></div></div>
- <div id="startArea"></div>`;
+ <label class="repeatSetting"><input type="checkbox" role="switch" id="dedup" ${dedupOn()?'checked':''}><span><b>重复题只练一次</b><small>按所选范围去重，题后显示出现次数</small></span></label>
+ <div id="startArea" aria-live="polite"></div>`;
+ $('#dedup').onchange=e=>{localStorage.setItem('tk.dedup',e.target.checked?'1':'0');refreshStart()};
  if($('#lo'))for(const input of [$('#lo'),$('#hi')])input.oninput=()=>{range=[+$('#lo').value,+$('#hi').value];refreshStart()};
  $('#amount').oninput=e=>{limit=Math.max(0,Math.floor(+e.target.value));$$('.count button').forEach(n=>n.classList.remove('on'));refreshStart()};
  refreshStart()
 }
 function refreshStart(){
- const n=pickList().length,c=limit?Math.min(n,limit):n;
- $('#startArea').innerHTML=`<div class="match">${n?'符合条件 '+n+' 题':'没有符合条件的题目'}${mode==='背题'?'，直接看答案，不计成绩':''}</div>`+
+ const found=pickList(),on=dedupOn(),n=on?uniquePractice(found).length:found.length,c=limit?Math.min(n,limit):n;
+ const summary=on?'原有 '+found.length+' 题，去重后 '+n+' 题':'符合条件 '+n+' 题';
+ $('#startArea').innerHTML=`<div class="match">${n?summary:'没有符合条件的题目'}${mode==='背题'?'，直接看答案，不计成绩':''}</div>`+
  button('start',(mode==='背题'?'开始背题':'开始练习')+(n?'　'+c+' 题':'' )+ic('ArrowRight',19),null,'primary launch',!n?'disabled':'');
 }
 function picker(bank){
@@ -128,24 +149,26 @@ function picker(bank){
 }
 function randomize(qs){const list=qs.slice();for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]]}return list}
 let launching=false;
-async function launch(items,preset='顺序',size=0){
+async function launch(items,preset='顺序',size=0,dedup=false){
  if(launching||!items.length)return;
  launching=true;
  try{
-  const pick=(preset==='随机'?randomize(items):items).slice(0,size||items.length);
+  const pool=dedup?uniquePractice(items):items;
+  const pick=(preset==='随机'?randomize(pool):pool).slice(0,size||pool.length);
   const qs=await fetchItems(pick);
   if(qs.length!==pick.length)throw Error('题库已变更，请刷新后重试。');
-  const source=uniq(pick.map(x=>x.bank??x.subject_id)),extent=uniq(qs.map(x=>x.scope));
+  const represented=dedup?items:pick;
+  const source=uniq(represented.map(x=>x.bank??x.subject_id)),extent=uniq(represented.map(x=>x.scope));
   const name=source.length===1?shortTitle(titleOf(source[0])):source.length+' 个题库';
-  startQuiz(qs,name+' · '+(extent.length===1&&extent[0]?scopeLabel(extent[0])+' ':'')+preset+' '+qs.length+' 题',preset)
+  startQuiz(qs,name+' · '+(extent.length===1&&extent[0]?scopeLabel(extent[0])+' ':'')+(dedup?'去重 · ':'')+preset+' '+qs.length+' 题',preset,null,dedup?pick:null)
  }finally{launching=false}
 }
 Object.assign(eventMap,{
  toConfig:()=>$('#builder').scrollIntoView({block:'center'}),close:()=>pop.close(),theme:()=>{let val=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=val;localStorage.setItem('tk.theme',val);header()},
  banks:()=>picker(true),scope:()=>picker(false),toggleAll:()=>{const list=$$('.checklist input',pop),on=!list.every(n=>n.checked);list.forEach(x=>x.checked=on)},
  sort:()=>{order=order==='new'?'old':'new';home()},kind:i=>{const k=typeList(bankItems())[i];kinds=i==='-1'?[]:kinds.includes(k)?kinds.filter(x=>x!==k):[...kinds,k];if(kinds.length===typeList(bankItems()).length) kinds=[];renderConfig()},
- filter:x=>{scopeMode=x;renderConfig()},mode:x=>{mode=x;renderConfig()},limit:x=>{limit=Number(x);renderConfig()},reset:()=>{setDefaults();renderConfig()},
- paper:i=>launch(bankItems().filter(x=>x.scope===years()[i])), allSeq:()=>launch(bankItems()),start:()=>launch(pickList(),mode,limit), manage:()=>{location.href='./#view=manage'}
+ filter:x=>{scopeMode=x;renderConfig()},mode:x=>{mode=x;renderConfig()},limit:x=>{limit=Number(x);renderConfig()},reset:()=>{localStorage.removeItem('tk.dedup');setDefaults();renderConfig()},
+ paper:i=>launch(bankItems().filter(x=>x.scope===years()[i])), allSeq:()=>launch(bankItems()),start:()=>launch(pickList(),mode,limit,dedupOn()), manage:()=>{location.href='./#view=manage'}
 });
 async function dispatch(e){
  const btn=e.target.closest('[data-do]');if(!btn||btn.disabled)return;

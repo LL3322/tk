@@ -53,16 +53,19 @@ function orderedChoices(q,order){
     order.every(n=>Number.isInteger(n)&&n>=0&&n<size))return order;
  return Array.from({length:size},(_,i)=>i)
 }
-function choiceOrder(q,shuffle=localStorage.getItem('tk.shuffle')==='1'){
- const order=orderedChoices(q);
- if(!shuffle||!/单选|多选|选择/.test(q.qtype)||order.length<2)return order;
+function canShuffleChoices(q){
+ if(!/单选|多选|选择/.test(q.qtype)||q.options?.length<2)return false;
  const relative=/上述|以上|前述|上列|前[面一二三四五六七八九两\d]|后[面一二三四五六七八九两\d]项|全部[都均正确错误]|所有选项|(?:all|none|both)\s+of\s+the\s+above/i;
  const combined=/(?:^|[^a-z])(?:[a-o]{2,15}|[a-o](?:\s*(?:[、，,。.;；\/+&和与及或至到~-]|and|or)\s*|\s+)[a-o])(?![a-z])|[a-o]\s*(?:选?项|均|都|正确|错误)|选项\s*[a-o]/i;
  const depends=s=>combined.test(s.normalize('NFKC'));
- if(depends(q.content||'')||q.options.some((s,i)=>{
+ return !depends(q.content||'')&&!q.options.some((s,i)=>{
   const text=s.replace(/^[A-O][.、．]\s*/,'').trim();
   return !text&&!q.option_figures?.[i]?.length||relative.test(text)||depends(text)||depends(s)
- }))return order;
+ })
+}
+function choiceOrder(q,shuffle=localStorage.getItem('tk.shuffle')==='1'){
+ const order=orderedChoices(q);
+ if(!shuffle||order.length<2||!canShuffleChoices(q))return order;
  for(let i=order.length-1;i>0;i--){
   const j=Math.floor(Math.random()*(i+1));
   [order[i],order[j]]=[order[j],order[i]]

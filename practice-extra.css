@@ -27,3 +27,16 @@ button.pointItem:hover{border-color:var(--link)}
  .pointChecklist strong{font-size:14px}
  #keySettings .foot .btn{padding-inline:9px}
 }
+
+.repeatSetting{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--soft);padding:10px 14px;border-radius:12px;cursor:pointer;line-height:1.6}
+.repeatSetting b{font-size:14px;color:var(--ink)}
+.repeatSetting small{display:block;color:var(--sub);font-size:12px}
+.repeatSetting input[type=checkbox]{appearance:none;order:1;width:42px;height:24px;margin:0;padding:3px;border:0;border-radius:14px;background:var(--muted);flex-shrink:0;cursor:pointer}
+.repeatSetting input:checked{background:var(--blue)}
+.repeatSetting input:before{display:block;content:"";width:18px;height:18px;border-radius:50%;background:white}
+.repeatSetting input:checked:before{transform:translateX(18px)}
+.repeatSetting input:focus-visible{outline:2px solid var(--link);outline-offset:3px}
+.stem .repeatCount{display:inline-flex;align-items:center;gap:3px;vertical-align:middle;margin-left:8px;white-space:nowrap;background:var(--goldbg);color:var(--amber);font-size:13px;font-weight:650;line-height:1.5;padding:5px 10px;border:0;border-radius:9px;min-height:30px}
+.stem button.repeatCount:hover{text-decoration:underline}
+.repeatList{margin:14px 0;padding:0;list-style:none;overflow-wrap:anywhere}
+.repeatList li{padding:10px 0;border-top:1px solid var(--edge);font-size:14px;line-height:1.6}

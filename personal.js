@@ -2,7 +2,7 @@
 // Only personal annotations and preferences live here. Question contents and attempts
 // stay in the existing database. Only complete backups include the personal profile.
 const studyHub=(()=>{
- const KEY='tk.personal.v1', prefs=['tk.theme','tk.shuffle','tk.mastery','tk.keys'];
+ const KEY='tk.personal.v1', prefs=['tk.theme','tk.shuffle','tk.dedup','tk.mastery','tk.keys'];
  const blank=()=>({version:1,items:{},pages:{},goal:10,priority:'balanced',deadline:'',font:100,spacing:0,accent:'blue'});
  const text=(s,len)=>typeof s==='string'?s.slice(0,len):'';
  const bounded=(n,min,max,def)=>Number.isInteger(n)&&n>=min&&n<=max?n:def;

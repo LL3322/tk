@@ -44,6 +44,10 @@ const libraryStore=(()=>{
  }
  function rowExtras(r){
   const out={};
+  if(r.copies!=null){
+   out.copies=num(r.copies,2);
+   if(r.sources!=null)out.sources=list(r.sources,24).map(v=>str(v,512))
+  }
   if(r.order!=null){
    const order=list(r.order,15).map(i=>num(i,0));
    need(order.every(i=>i<order.length)&&new Set(order).size===order.length,'选项顺序无效。');
@@ -183,6 +187,9 @@ const libraryStore=(()=>{
   const figure=q.figure?pictures([q.figure],at+'题干图')[0]:figures.length===1?figures[0]:'';
   const item={number,qtype,score,scope:str(q.scope,256),tags:str(q.tags),description:str(q.description),content,correct_answer,
    explanation:str(q.explanation),options,figure,blank_count,is_multi:qtype==='多选题'};
+  // A moved question can retain its original source for progress matching.
+  // The content, choices, figures and answer must still match exactly.
+  if(q.original_scope!==undefined)item.original_scope=str(q.original_scope,256);
   if(figures.length>1)item.figures=figures;
   if(option_figures.some(items=>items.length))item.option_figures=option_figures;
   if(explanation_figures.length)item.explanation_figures=explanation_figures;
@@ -193,10 +200,46 @@ const libraryStore=(()=>{
   if(q.lesson!==undefined)item.lesson=lesson(q.lesson);
   return item
  }
+ // These group numbers live only for one overview. Never use them to match
+ // backups or update a bank. Images are interned by exact content, not size.
+ function practiceGroups(){
+  const keys=new Map(),images=new Map();
+  const intern=(map,key)=>{if(!map.has(key))map.set(key,map.size+1);return map.get(key)};
+  const imageIds=items=>(items||[]).map(data=>intern(images,data));
+  const text=s=>s.normalize('NFC').trim().replace(/\s+/g,' ')
+   .replace(/[（），？：；]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248))
+   .replace(/([\u3400-\u9fff]) +(?=[\u3400-\u9fff])/g,'$1').replace(/ *([,、?:;()]) */g,'$1');
+  return q=>{
+   let stem=text(q.content).replace(/[。?]$/,'').trim(),key=text(q.correct_answer),options=[],rule='';
+   if(q.qtype==='填空题'){
+    rule=['前两空顺序不限','分组不限序','顺序不限'].find(x=>q.description.includes(x))||'';
+    stem=stem.replace(/[_＿]{2,}|\([_＿]*\)/g,'____').replace(/ *____ */g,'____');
+    key=splitAnswers(q.correct_answer).map(a=>synonyms(a).map(text).sort());
+    if(rule==='顺序不限'){
+     key.sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+     if(key.every((_,i)=>stem.includes('('+(i+1)+')____')))stem=stem.replace(/\(\d+\)(?=____)/g,'');
+     stem=stem.replace(/____(?:和|及|、|,)(?=____)/g,'____、')
+    }
+   }else if(q.options.length){
+    const letters=choiceKey(q.correct_answer,q.options,q.qtype);
+    const valid=/^[A-O]+$/.test(letters)&&[...letters].every(c=>c.charCodeAt(0)-65<q.options.length);
+    options=q.options.map((v,i)=>{
+     const label=String.fromCharCode(65+i);
+     const raw=v.trim(),body=raw[0]===label?raw.replace(/^[A-O][.、．]\s*/,''):raw;
+     return JSON.stringify([text(body),imageIds(q.option_figures?.[i]),valid&&letters.includes(label)])
+    });
+    if(valid){
+     key='';
+     if(canShuffleChoices(q))options.sort()
+    }
+   }else if(q.qtype==='简答题')stem=stem.replace(/^何谓/,'什么是');
+   return intern(keys,JSON.stringify([q.qtype,stem,imageIds(q.figures||(q.figure?[q.figure]:[])),options,key,rule]))
+  }
+ }
  // Compare the material that affects grading. A sequence number alone is never identity.
  function matchKey(q){
   const rule=q.qtype==='填空题'?['前两空顺序不限','分组不限序','顺序不限'].find(x=>q.description.includes(x)):'';
-  return JSON.stringify([q.scope,q.qtype,q.content.trim(),q.options,q.correct_answer.trim(),rule,
+  return JSON.stringify([q.original_scope??q.scope,q.qtype,q.content.trim(),q.options,q.correct_answer.trim(),rule,
    q.figure||'',q.figures||[],q.option_figures||[]])
  }
  function banksByContent(state,keyOf=matchKey){
@@ -563,7 +606,8 @@ const libraryStore=(()=>{
    results:entries.map(({r})=>[r.id,r.qid,(r.right?1:0)|(r.removed?2:0)]),
    // Optional metadata leaves the original v1 tuples readable by older clients.
    resultMeta:Object.fromEntries(entries.map(({r})=>[r.id,resultExtras(r)])),
-   rowMeta:Object.fromEntries(rows.map(x=>[x.id,x.data.map(rowExtras)])),
+   // Progress codes contain no text from other banks.
+   rowMeta:Object.fromEntries(rows.map(x=>[x.id,x.data.map(({sources,...row})=>rowExtras(row))])),
    sessions:rows.map(x=>[x.id,x.name,x.mode,x.created_at,x.current_index,x.is_complete?1:0,
     x.data.map(r=>[r.qid,(r.done?1:0)|(r.marked?2:0)|(r.isCorrect?4:0)|(r.manual?8:0),
      r.draft,r.userAns,r.record,r.seconds])])
@@ -680,8 +724,11 @@ const libraryStore=(()=>{
   if(method==='GET'){
    switch(kind){
     case 'groups':return s.groups.map(g=>({...g,subjects:s.banks.filter(b=>b.group_id===g.id).map(b=>({...b,question_count:active.filter(q=>q.subject_id===b.id).length}))}));
-    case 'overview':return active.map(q=>({id:q.id,bank:q.subject_id,number:q.number,type:q.qtype,scope:q.scope,tags:q.tags,
-     score:q.score,blank_count:q.blank_count,topic:q.lesson?.title||'',...stats(q)}));
+    case 'overview':{
+     const group=practiceGroups();
+     return active.map(q=>({id:q.id,practiceGroup:group(q),bank:q.subject_id,number:q.number,type:q.qtype,scope:q.scope,tags:q.tags,
+     score:q.score,blank_count:q.blank_count,topic:q.lesson?.title||'',...stats(q)}))
+    }
     case 'sessions':{
      const x=find(s.sessions);
      return {...x,data:x.data.map(r=>{
