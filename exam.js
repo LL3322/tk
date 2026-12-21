@@ -275,7 +275,7 @@
    <aside class="card sheet">${answerSheet()}</aside></div>
    <div class="shortcuts">${ic('Keyboard',16)}${isText(q)?'Tab 切换输入框':choiceShortcutHint(q)}　可随时切题修改答案</div>`);
   for(const field of $$('#exInputs .blank'))field.maxLength=field.tagName==='TEXTAREA'?4000:400;
-  focusSlot=0;tick();scrollSheet(main)
+  tick();scrollSheet(main);focusAnswer('#exInputs')
  }
  function scrollSheet(el){
   const grid=$('.squares',el),box=$('.box.current',el);

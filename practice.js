@@ -317,7 +317,7 @@ function startQuiz(qs,name,mode,old=null,occurrences=null){
  saveDirty=false;pending=Promise.resolve();screen='quiz';header();
  if(!location.hash.startsWith('#resume=')&&location.hash!=='#view=quiz')history.pushState({},'','./#view=quiz');
  if(old?.id)history.replaceState({},'','./#resume='+old.id);
- renderQuiz();
+ renderQuiz();focusAnswer('#inputs');
  clearInterval(timerRef);timerRef=setInterval(()=>{if($('#timer'))$('#timer').textContent=watch()},1000)
 }
 function elapsed(){return run.elapsed+Math.round((Date.now()-run.started)/1000)}
@@ -350,10 +350,10 @@ document.addEventListener('visibilitychange',()=>{
 });
 window.addEventListener('beforeunload',e=>{if(screen==='quiz'&&saveDirty){e.preventDefault();e.returnValue=''}});
 function jump(i){
- if(locked||i<0||i>=run.rows.length)return;focusSlot=0;
+ if(locked||i<0||i>=run.rows.length)return;
  if(pop.open)pop.close();
  recordTime();
- run.at=i;renderQuiz();if(run.id||saveDirty)syncSave()
+ run.at=i;renderQuiz();focusAnswer('#inputs');if(run.id||saveDirty)syncSave()
 }
 function sheet(){
  return `<div class="section-head"><h2>答题卡</h2><span class="subtle">${countDone()} / ${run.rows.length}</span></div>${pctbar(countDone(),run.rows.length)}
@@ -444,6 +444,20 @@ function renderQuiz(keepPosition=false){
 }
 function updateSubmit(){const r=rowNow();if($('#submit'))$('#submit').disabled=locked||!r.draft.length||r.draft.some(s=>!s.trim())}
 let focusSlot=0;
+// Keep the question visible on touch navigation. A hardware keyboard can
+// still move straight into the answer field on the same device.
+let touchNavigation=matchMedia('(pointer: coarse) and (hover: none)').matches;
+document.addEventListener('pointerdown',e=>{touchNavigation=e.pointerType==='touch'},true);
+document.addEventListener('keydown',()=>{touchNavigation=false},true);
+function focusAnswer(container){
+ focusSlot=0;
+ if(touchNavigation||$('dialog[open]'))return;
+ const fields=$$(container+' .blank:not([readonly]):not(:disabled)',main);
+ const field=fields.find(el=>!el.value.trim())||fields.at(-1);
+ if(!field)return;
+ field.focus({preventScroll:true});
+ field.setSelectionRange(field.value.length,field.value.length)
+}
 main.addEventListener('focusin',e=>{if(e.target.matches('.blank'))focusSlot=+e.target.dataset.pos});
 main.addEventListener('input',e=>{if(screen==='quiz'&&e.target.matches('.blank')){rowNow().draft[+e.target.dataset.pos]=e.target.value;updateSubmit();saveSoon()}});
 function selectOption(letter){
