@@ -34,8 +34,24 @@ function reviewAnswer(q,r){
  if(isText(q))return isSubjective(q)?r.userAns:r.userAns.split('|||').join('、');
  return humanAnswer(q,displayChoice(q,r.userAns,r.order))
 }
-function analysisHTML(q,r={},includePoints=true){
+function formattedAnswer(q){
+ let offset=0,index=0,block='',html='';
+ for(const [end,style] of q.answer_layout){
+  if(style==='right'||style==='below'){
+   const photo=pictureGroup([q.explanation_figures[index]],'答案图 '+(++index));
+   html+=style==='right'?'<div class="answerBeside"><div>'+block+'</div>'+photo+'</div>':block+photo;
+   block='';continue
+  }
+  const text=esc(q.correct_answer.slice(offset,end));
+  const tag=({bold:'strong',italic:'i',sub:'sub',sup:'sup'})[style];
+  block+=tag?'<'+tag+'>'+text+'</'+tag+'>':text;
+  offset=end
+ }
+ return html+block
+}
+function analysisHTML(q,r={},includePoints=true,controls=''){
  r=r||{};
+ const formatted=q.answer_layout?.length>0;
  const key=r.correctAns||q.correct_answer||'';
  const answer=humanAnswer(q,isText(q)?key:displayChoice(q,key,r.order),r.parts);
  const mapping=r.order?.some((v,i)=>v!==i)?'<div class="orderNotice">解析沿用原题编号。原题 → 本次　'+orderedChoices(q,r.order).map((_,i)=>{
@@ -46,7 +62,9 @@ function analysisHTML(q,r={},includePoints=true){
  const split=String(r.explanation||q.explanation||'').split(/\n依据[　 ]*/);
  const why=split[0].split('\n');
  if(!q.lesson&&!q.explanation_figures?.length&&!hasMath(split[0])&&why.length>1&&why[0].length<70&&!/存疑|原卷|歧义/.test(why[0]))why.shift();
- return `<div class="explain"><b>参考答案</b><div class="answerText">${richText(answer)}</div>${points}${mapping}<div class="why">${richText(why.join('\n'))}</div>${pictureGroup(q.explanation_figures,'解析图')}${split[1]?`<small class="source">${ic('BookOpen',15)}${esc(split[1])}</small>`:''}</div>${lessonHTML(q)}`
+ const body=formatted?formattedAnswer(q):richText(answer);
+ const pictures=formatted?'':pictureGroup(q.explanation_figures,'解析图');
+ return `<div class="explain"><b>参考答案</b><div class="answerText">${body}</div>${controls}${points}${mapping}<div class="why">${richText(why.join('\n'))}</div>${pictures}${split[1]?`<small class="source">${ic('BookOpen',15)}${esc(split[1])}</small>`:''}</div>${lessonHTML(q)}`
 }
 // Formatting is display-only. Grading, saved drafts and duplicate detection use the original strings.
 const hasMath=value=>/\\[([]|\$/.test(value||'');
@@ -409,9 +427,10 @@ function subjectiveFeedback(q,r){
   (n-r.revealedCount>1?button('revealPoint:all','全部揭晓',null,'small outline'):''):'';
  const reset=study&&r.revealedCount?button('revealPoint:reset','重新背诵','RotateCcw','small link'):'';
  const mark=study?'':selfGradeButton(r,true);
- return `<div class="pointHeader"><span>${intro}</span>${mark}</div>${pointChecklist(q,r)}
- ${reveal||reset?'<div class="actions pointActions">'+reveal+reset+'</div>':''}
- ${pending?'':analysisHTML(q,r,false)}`
+ const controls=`<div class="pointHeader"><span>${intro}</span>${mark}</div>${pointChecklist(q,r)}
+ ${reveal||reset?'<div class="actions pointActions">'+reveal+reset+'</div>':''}`;
+ if(pending)return controls;
+ return q.answer_layout?.length?analysisHTML(q,r,false,controls):controls+analysisHTML(q,r,false)
 }
 function feedbackHTML(q,r){
  if(isSubjective(q))return subjectiveFeedback(q,r);

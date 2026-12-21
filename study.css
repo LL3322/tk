@@ -463,6 +463,12 @@ nav a{font-size:13px}.filters select{font-size:14px}.recinfo{font-size:14px}.rec
 .imageOnly .optionbtn .ico{margin-left:0}
 .explain .pictureGroup,.sol .pictureGroup{margin:10px 0 14px}
 .sol .fig,.explain .fig{max-height:210px}
+.answerText .pictureGroup{white-space:normal}
+.answerText .pictureThumb .fig{height:auto;max-height:none}
+.answerText :is(i,sub,sup){font-family:Cambria,"Times New Roman",serif;font-style:italic}
+.answerText :is(sub,sup){line-height:0}
+.answerBeside{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));align-items:center;gap:0 16px}
+.answerBeside .pictureGroup{width:100%;max-width:320px;justify-self:center}
 .pictureViewer{width:min(1180px,96vw);max-width:100vw;height:92vh;height:92dvh;max-height:100vh;max-height:100dvh;overflow:hidden;background:#111e35;color:white;overscroll-behavior:contain}
 .pictureViewer[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 .pictureViewer::backdrop{background:#050d1fd9}

@@ -200,6 +200,23 @@ const libraryStore=(()=>{
   if(figures.length>1)item.figures=figures;
   if(option_figures.some(items=>items.length))item.option_figures=option_figures;
   if(explanation_figures.length)item.explanation_figures=explanation_figures;
+  // Formatted answers refer to offsets in the original text, never to HTML.
+  if(qtype==='简答题'&&q.answer_layout!==undefined){
+   let offset=0,images=0;
+   const msg=at+'答案排版与文字或配图不一致。';
+   item.answer_layout=list(q.answer_layout,2048).map(entry=>{
+    need(Array.isArray(entry)&&entry.length===2,msg);
+    const [end,style]=entry;
+    if(style==='right'||style==='below'){
+     need(end===offset,msg);images++
+    }else{
+     need(['text','bold','italic','sub','sup'].includes(style)&&Number.isSafeInteger(end)&&end>offset&&end<=correct_answer.length,msg);
+     offset=end
+    }
+    return [end,style]
+   });
+   need(offset===correct_answer.length&&images===explanation_figures.length,msg)
+  }
   if(q.points!==undefined)item.points=list(q.points,80).map(v=>{
    need(str(v).trim(),at+'每个得分点都应为非空文字。');
    return v
