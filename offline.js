@@ -187,9 +187,16 @@ const libraryStore=(()=>{
   const figure=q.figure?pictures([q.figure],at+'题干图')[0]:figures.length===1?figures[0]:'';
   const item={number,qtype,score,scope:str(q.scope,256),tags:str(q.tags),description:str(q.description),content,correct_answer,
    explanation:str(q.explanation),options,figure,blank_count,is_multi:qtype==='多选题'};
-  // A moved question can retain its original source for progress matching.
-  // The content, choices, figures and answer must still match exactly.
+  // Keep migration metadata separate from the displayed and graded fields.
   if(q.original_scope!==undefined)item.original_scope=str(q.original_scope,256);
+  if(qtype==='简答题'&&q.original_answer!==undefined){
+   need(str(q.original_answer).trim(),at+'原参考答案不能为空。');
+   item.original_answer=q.original_answer;
+   if(q.original_content!==undefined){
+    need(str(q.original_content).trim(),at+'原题干不能为空。');
+    item.original_content=q.original_content
+   }
+  }
   if(figures.length>1)item.figures=figures;
   if(option_figures.some(items=>items.length))item.option_figures=option_figures;
   if(explanation_figures.length)item.explanation_figures=explanation_figures;
@@ -239,7 +246,12 @@ const libraryStore=(()=>{
  // Compare the material that affects grading. A sequence number alone is never identity.
  function matchKey(q){
   const rule=q.qtype==='填空题'?['前两空顺序不限','分组不限序','顺序不限'].find(x=>q.description.includes(x)):'';
-  return JSON.stringify([q.original_scope??q.scope,q.qtype,q.content.trim(),q.options,q.correct_answer.trim(),rule,
+  // A revised short answer can explicitly retain the first edition's identity.
+  // Bank updates, backups and progress codes must use the same identity.
+  const revised=q.qtype==='简答题'&&q.original_answer!==undefined;
+  const content=revised?(q.original_content??q.content):q.content;
+  const answer=revised?q.original_answer:q.correct_answer;
+  return JSON.stringify([q.original_scope??q.scope,q.qtype,content.trim(),q.options,answer.trim(),rule,
    q.figure||'',q.figures||[],q.option_figures||[]])
  }
  function banksByContent(state,keyOf=matchKey){

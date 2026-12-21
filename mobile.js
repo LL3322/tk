@@ -402,7 +402,7 @@ async function mergePreview(rows,kind,allowRestore=false){
    body+='<div class="mergeStats">'+metric(count,'匹配旧题')+metric(extra,'新增题目')+metric(done,'已练保留')+'</div>'+
     '<p>更新后共 <b>'+(to.items.length+left)+'</b> 题。保留原有的作答记录、错题和标记。新增题目从未做开始。</p>';
    if(left)body+='<p class="mergeWarning">有 '+left+' 道旧题未匹配，将保留在末尾。题号冲突时为旧题分配空闲编号。</p>';
-   body+='<div class="mergeTip">按内容匹配。选项顺序、题目配图或答案变了，会作为新题。要分开练习，可以另存为新题库。</div>'
+   body+='<div class="mergeTip">按内容匹配。简答题修订时，文件中保留了原题干和原答案的题目可以沿用进度。请先核对匹配数量。要分开练习，可以另存为新题库。</div>'
   }else{
    body+='<div class="mergeStats">'+metric(count,'匹配题目')+metric(done-both,'补入已练')+metric(both,'两边已练')+'</div>'+
     '<p>合并匹配题目的作答和答卷，保留本机题库。相同记录会去重。'+
