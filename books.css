@@ -37,3 +37,8 @@
  .bookRow .btn{min-height:42px}
  .bookShelf .foot{flex-wrap:wrap}
 }
+.jumpLinks .btn.pageJump:has(small){display:inline-flex;flex-direction:column;gap:2px;line-height:1.4;min-width:76px}
+.jumpLinks .pageJump small{font-size:11px;color:inherit;font-weight:450;font-variant-numeric:tabular-nums}
+#pageModes:not([hidden]){display:flex;align-self:center;background:var(--soft);border:1px solid var(--edge);padding:3px;border-radius:12px;gap:3px;margin:6px 0 0}
+#reader #pageModes .btn{font-size:13px;line-height:1.5;min-height:34px;padding:4px 15px;border-radius:9px;color:var(--sub);font-variant-numeric:tabular-nums}
+#reader #pageModes .btn[aria-pressed=true]{background:var(--surface);box-shadow:0 1px 4px #14284d20;color:var(--link);border-color:var(--line)}

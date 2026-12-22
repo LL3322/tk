@@ -1,6 +1,15 @@
 'use strict';
 // Blanks inside math delimiters belong to the formula, not the response fields.
 const mathTokens=()=>/\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]|\$\$([\s\S]+?)\$\$|\$([^\n$]+?)\$/g;
+// Page labels are independent of the physical addresses used by the ZIP, notes and bookmarks.
+function validPagination(value,length=5000){
+ const {first,last,contents}=value||{};
+ return Number.isSafeInteger(first)&&Number.isSafeInteger(last)&&first>=1&&last>=first&&last<=length&&
+  (contents===undefined||Number.isSafeInteger(contents)&&contents>0&&contents<first)
+}
+function volumeTitle(v,range){
+ return range?v.title.replace(/[（(]PDF\s*页码[）)]$/i,''):v.title
+}
 const libraryStore=(()=>{
  const fresh=()=>({next:2,groups:[{id:1,name:'默认分组'}],banks:[],questions:[],results:[],sessions:[]});
  let dbPromise;
@@ -148,7 +157,13 @@ const libraryStore=(()=>{
    need(data.course,'原页索引缺少课程标识。');
    data.refs=list(raw.refs,16).map(ref=>{
     const pages=list(ref.pages,30).map(n=>num(n));need(pages.length);
-    return {volume:courseId(ref.volume),label:label(ref.label),pages}
+    const out={volume:courseId(ref.volume),label:label(ref.label),pages};
+    if(ref.pagination!==undefined){
+     need(validPagination(ref.pagination),'教材印刷页码范围无效。');
+     const {first,last,contents}=ref.pagination;
+     out.pagination={first,last,...(contents?{contents}:{})}
+    }
+    return out
    })
   }
   return data
@@ -162,9 +177,30 @@ const libraryStore=(()=>{
    req.onerror=()=>reject(Error('无法读取本机学习包。'))
   })
  }
- function courseInfo(index){
+ function bookRange(v,id,items){
+  if(v.offset!==0||v.id!=='book')return;
+  if(validPagination(v.pagination,v.pages.length))return v.pagination;
+  // A new bank can supply the mapping for a book installed from an older ZIP.
+  for(const q of items){
+   if(!q.subject_id||q.lesson?.course!==id)continue;
+   const source=q.lesson.refs?.find(r=>r.volume===v.id&&validPagination(r.pagination,v.pages.length));
+   if(source)return source.pagination
+  }
+  // Legacy scans explicitly marked as PDF-numbered. Use only an unambiguous
+  // contents / chapter one / final references sequence. Leave slide decks alone.
+  if(!/PDF\s*页码/i.test(v.title)||!v.toc?.length)return;
+  const contents=v.toc.find(([,t])=>t.trim()==='目录')?.[0];
+  const first=v.toc.find(([,t])=>chapterHeading(t)?.number===1)?.[0];
+  const [last,title]=v.toc.at(-1);
+  const range={first,last,contents};
+  if(contents&&title.trim()==='参考文献'&&validPagination(range,v.pages.length))return range
+ }
+ function courseInfo(index,items){
   const {id,volumes}=index;
-  return {id,title:volumes[0].title,volumes:volumes.length,available:true,
+  const book=volumes.find(v=>v.id==='book');
+  const pagination=book&&bookRange(book,id,items);
+  return {id,title:volumeTitle(volumes[0],volumes[0]===book&&pagination),volumes:volumes.length,available:true,
+   ...(pagination?{pagination}:{}),
    pages:volumes.reduce((n,v)=>n+v.pages.length,0)}
  }
  // Older banks cite printed pages. The local course TOC uses physical pages.
@@ -615,10 +651,10 @@ const libraryStore=(()=>{
    old.forEach((q,i)=>{
     const incoming=qs[i];
     if(!incoming.chapter)delete q.chapter;
-    if(q.option_explanations&&!incoming.option_explanations){
-     delete q.option_explanations;
+    if(q.option_explanations&&!incoming.option_explanations||q.lesson?.refs?.some(r=>r.pagination)&&!incoming.lesson?.refs?.some(r=>r.pagination)){
+     if(!incoming.option_explanations)delete q.option_explanations;
      const refs=incoming.lesson?.refs;
-     if(refs?.every(r=>q.lesson?.refs?.some(t=>t.volume===r.volume&&t.label===r.label&&r.pages.every(p=>t.pages.includes(p))))&&
+     if(refs?.every(r=>q.lesson?.refs?.some(t=>t.volume===r.volume&&t.label===r.label&&(!r.pagination||equal(t.pagination,r.pagination))&&r.pages.every(p=>t.pages.includes(p))))&&
         equal(lessonWithoutPages(q.lesson),lessonWithoutPages(incoming.lesson)))q.lesson=incoming.lesson
     }
    });
@@ -1010,7 +1046,7 @@ const libraryStore=(()=>{
   if(method==='GET'){
    switch(kind){
     case 'groups':{
-     const books=indexes.map(courseInfo);
+     const books=indexes.map(index=>courseInfo(index,active));
      return s.groups.map(g=>({...g,subjects:s.banks.filter(b=>b.group_id===g.id).map(b=>{
       const items=active.filter(q=>q.subject_id===b.id);
       return {...b,question_count:items.length,courses:bankCourses(items,books)}
@@ -1138,7 +1174,7 @@ const libraryStore=(()=>{
    return transact(method!=='GET',(s,store,extra,indexes)=>route(s,path,method,data,indexes),[],path==='groups'||path==='overview')
   },
   summary:()=>transact(false,(s,store,extra,indexes)=>[
-   ...['groups','overview','sessions','learning'].map(path=>route(s,path,'GET',undefined,indexes)),indexes.map(courseInfo)
+   ...['groups','overview','sessions','learning'].map(path=>route(s,path,'GET',undefined,indexes)),indexes.map(index=>courseInfo(index,s.questions))
   ],[],true),
   backup:()=>transact(false,state=>({format:'tk.backup',version:1,created:new Date().toISOString(),state,profile:window.tkProfile?.export()})),
   restore,validateBackup,install,mergeBackup

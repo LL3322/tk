@@ -46,6 +46,7 @@ async function unpackCourse(file,booksOnly=false){
   let end=manifest.bank[0]+manifest.bank[1];
   for(const v of index.volumes){
    check(key(v?.id)&&!map.has(v.id)&&title(v.title)&&Array.isArray(v.pages)&&integer(v.pages.length,1,5000)&&integer(v.offset,0,v.pages.length-1));
+   if(v.pagination!==undefined)check(v.id==='book'&&!v.offset&&validPagination(v.pagination,v.pages.length),'教材的印刷页范围不正确。');
    check(Array.isArray(v.toc)&&v.toc.length<=2000&&v.toc.every(x=>Array.isArray(x)&&integer(x[0],1,v.pages.length)&&title(x[1])));
    map.set(v.id,v);
    for(const entry of v.pages){
@@ -89,22 +90,71 @@ async function unpackCourse(file,booksOnly=false){
   return {data,media:{index,blob:new Blob(parts)}}
  }finally{status.remove()}
 }
+function printRange(course,volume,fallback){
+ if(volume!=='book')return;
+ return courseBooks.find(c=>c.id===course)?.pagination||fallback
+}
+function bookPage(range,n){
+ if(n<range.first){
+  if(range.contents&&n>=range.contents)return {label:'目录',value:n-range.contents+1,prefix:'目'};
+  return {label:'前置',value:n,prefix:'前'}
+ }
+ if(n>range.last)return {label:'附加',value:n-range.last,prefix:'附'};
+ return {label:'印刷',value:n-range.first+1,prefix:''}
+}
+function printLabel(range,n){
+ const {label,value}=bookPage(range,n);
+ return label+'页 '+value
+}
+function printList(range,pages){
+ const groups=new Map();
+ for(const n of pages){
+  const {label,value}=bookPage(range,n);
+  if(!groups.has(label))groups.set(label,[]);
+  groups.get(label).push(value)
+ }
+ return [...groups].map(([label,values])=>label+'页 '+values.join('、')).join('　')
+}
+function refButton(range,p,pdfOnly){
+ if(!range)return (pdfOnly?'PDF ':'')+'第 '+p+' 页';
+ const {label,value}=bookPage(range,p);
+ return '<span>'+(label==='印刷'?'':label)+'第 '+value+' 页</span><small>PDF '+p+'</small>'
+}
+function sourceLine(refs,mapped){
+ if(!mapped.some(Boolean))return '<h5>查阅 PDF 原页</h5><p>'+esc(refs.map(r=>r.label+' '+r.pages.join('、')).join('　'))+'</p>';
+ const list=refs.map((r,i)=>esc(r.label)+' '+(mapped[i]?printList(mapped[i],r.pages)+'（PDF '+r.pages.join('、')+'）':'PDF '+r.pages.join('、')));
+ return '<h5>查阅原页</h5><p>'+list.join('<br>')+'</p>'
+}
+function sourceSummary(r,range,pdfOnly){
+ const sorted=[...r.pages].sort((a,b)=>a-b);
+ return range?printList(range,sorted):(pdfOnly?'PDF ':'')+'第 '+sorted.join('、')+' 页'
+}
 function lessonHTML(q){
  const l=q.lesson;
  if(!l)return '';
- const text=l.sections.map(([h,t])=>'<section><h5>'+esc(h)+'</h5><p>'+richText(t)+'</p></section>').join('');
- const sources=(l.refs||[]).map(r=>{
-  const jumps=r.pages.map(p=>'<button type="button" class="btn pageJump" data-preview-page="'+p+'" aria-pressed="'+(p===r.pages[0])+'">第 '+p+' 页</button>').join('');
-  return '<details class="original" data-course="'+esc(l.course)+'" data-volume="'+esc(r.volume)+'" data-page="'+r.pages[0]+'"><summary>'+ic('BookOpen',16)+'<span>'+esc(r.label)+'原文</span><small>第 '+[...r.pages].sort((a,b)=>a-b).join('、')+' 页</small>'+ic('ChevronDown',16)+'</summary><div class="jumpLinks">'+jumps+'</div><div class="sourcePreview" aria-live="polite"></div></details>'
+ const refs=l.refs||[],mapped=refs.map(r=>printRange(l.course,r.volume,r.pagination));
+ const pageLine=refs.map(r=>r.label+' '+r.pages.join('、')).join('　');
+ const citePDF=l.sections.some(([h,t])=>h==='查阅 PDF 原页'&&t===pageLine);
+ const text=l.sections.map(([h,t])=>{
+  if(refs.length&&h==='查阅 PDF 原页'&&t===pageLine){
+   return '<section class="sourceCitation">'+sourceLine(refs,mapped)+'</section>'
+  }
+  return '<section><h5>'+esc(h)+'</h5><p>'+richText(t)+'</p></section>'
  }).join('');
- return '<section class="lesson"><div class="lessonEyebrow">知识点讲解<span>复习整理</span></div><h4>'+esc(l.title)+'</h4>'+text+(sources?'<div class="sourceList">'+sources+'</div>':'')+'</section>'
+ const sources=refs.map((r,i)=>{
+  const range=mapped[i],pdfOnly=citePDF&&r.volume==='book',numbers=sourceSummary(r,range,pdfOnly);
+  const jumps=r.pages.map(p=>'<button type="button" class="btn pageJump" data-preview-page="'+p+'" aria-pressed="'+(p===r.pages[0])+'">'+refButton(range,p,pdfOnly)+'</button>').join('');
+  return '<details class="original" data-course="'+esc(l.course)+'" data-volume="'+esc(r.volume)+'" data-page="'+r.pages[0]+'"><summary>'+ic('BookOpen',16)+'<span>'+esc(r.label)+'原文</span><small>'+numbers+'</small>'+ic('ChevronDown',16)+'</summary><div class="jumpLinks">'+jumps+'</div><div class="sourcePreview" aria-live="polite"></div></details>'
+ }).join('');
+ return '<section class="lesson"><div class="lessonEyebrow">知识点讲解<span>复习整理</span></div><h4>'+esc(l.title)+'</h4>'+text+(sources?'<div class="sourceList" data-refs="'+esc(JSON.stringify(refs))+'">'+sources+'</div>':'')+'</section>'
 }
 const courseReader=(()=>{
  const get=id=>libraryStore.readCourse(id);
  const volume=(index,id)=>index?.volumes.find(v=>v.id===id);
  const clamp=(n,max)=>Math.max(1,Math.min(n,max));
  const keys=(id,v)=>'tk.read.'+id+'.'+v;
- const pageName=(v,n)=>n<=v.offset?'前置页 '+n:'第 '+(n-v.offset)+' 页';
+ const rangeFor=(course,v)=>!v.offset&&printRange(course,v.id,v.pagination);
+ const pageName=(v,n,range)=>range?printLabel(range,n)+' · PDF '+n:n<=v.offset?'前置页 '+n:'第 '+(n-v.offset)+' 页';
  const pageUrl=(blob,v,n)=>{
   const [start,len]=v.pages[n-1];
   return URL.createObjectURL(blob.slice(start,start+len,'image/webp'))
@@ -139,7 +189,7 @@ const courseReader=(()=>{
   target.setAttribute('aria-busy','true');
   // Keep the old sheet's height until the next image is ready, to avoid scroll jumps.
   const link=$('.previewLink',target);
-  if(link){link.disabled=true;link.textContent='正在读取第 '+page+' 页…'}
+  if(link){link.disabled=true;link.textContent='正在读取原页…'}
   else target.textContent='正在读取原页…';
   let url;
   try{
@@ -151,13 +201,14 @@ const courseReader=(()=>{
    if(!active())return;
    if(!blob)throw Error(missing);
    const img=new Image();
-   img.alt=v.title+' · '+pageName(v,n);
+   const range=rangeFor(course,v),name=pageName(v,n,range);
+   img.alt=volumeTitle(v,range)+' · '+name;
    url=pageUrl(blob,v,n);
    await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=reject;img.src=url});
    if(!active())return;
    const sheet=document.createElement('div');
    sheet.className='previewSheet';
-   sheet.innerHTML=button('read:'+course+':'+id+':'+page,'打开阅读器 · '+pageName(v,n),null,'previewLink');
+   sheet.innerHTML=button('read:'+course+':'+id+':'+page,'打开阅读器 · '+name,null,'previewLink');
    sheet.prepend(img);
    revoke(target);target.replaceChildren(sheet);
    target.dataset.url=url;url=null
@@ -181,7 +232,7 @@ const courseReader=(()=>{
  const dialog=document.createElement('dialog');
  dialog.id='reader';dialog.setAttribute('aria-label','教材与课件');
  document.body.append(dialog);
- let current,blob,v,n,zoom=1;
+ let current,blob,v,n,range,usePdf=false,zoom=1;
  dialog.addEventListener('close',()=>{
   if(dialog.open)return;
   revoke(dialog);dialog.replaceChildren();current=blob=v=null;
@@ -218,7 +269,7 @@ const courseReader=(()=>{
   $('.readFrame',dialog).before(bar);
   drawEvents($('.bookLeaf',dialog));
   const select=$('#readVolume');
-  for(const item of current.volumes)select.add(new Option(item.title,item.id));
+  for(const item of current.volumes)select.add(new Option(volumeTitle(item,rangeFor(id,item)),item.id));
   $('.backRead',dialog).onclick=()=>dialog.close();
   $('.readMore',dialog).onclick=()=>{dialog.close();bookManager()};
   select.onchange=()=>switchTo(volume(current,select.value));
@@ -226,15 +277,25 @@ const courseReader=(()=>{
   $('.prevRead',dialog).onclick=()=>show(n-1);
   $('.nextRead',dialog).onclick=()=>show(n+1);
   const input=$('#readNumber');
+  const modes=document.createElement('div');
+  modes.id='pageModes';modes.setAttribute('role','group');modes.setAttribute('aria-label','选择跳转页码');
+  modes.append(inline('印刷页',()=>{usePdf=false;numbering()},'usePrint'),inline('PDF 页',()=>{usePdf=true;numbering()},'usePdf'));
+  $('.readFoot',dialog).before(modes);
   input.onfocus=()=>input.select();
   input.oninput=()=>input.setCustomValidity('');
   $('#pageForm').onsubmit=e=>{
    e.preventDefault();
-   const value=input.value.trim(),front=value.startsWith('前'),p=Number(value.replace(/^前/,''));
-   if(!Number.isInteger(p)||p<1||p>(front?v.offset:v.pages.length-v.offset)){
-    input.setCustomValidity('请输入 1 至 '+(v.pages.length-v.offset)+' 的页码。');input.reportValidity();return
+   const value=input.value.trim(),prefix=/^[前目附]/.exec(value)?.[0]||'';
+   const p=Number(value.slice(prefix.length));
+   const start=range&&!usePdf?range.first-1:v.offset;
+   let target=start+p,limit=range&&!usePdf?range.last-start:v.pages.length-start;
+   if(prefix==='前'){target=p;limit=range?(range.contents||range.first)-1:v.offset}
+   if(prefix==='目'){target=(range?.contents||1)-1+p;limit=range?.contents?range.first-range.contents:0}
+   if(prefix==='附'){target=(range?.last||0)+p;limit=range?v.pages.length-range.last:0}
+   if(!Number.isInteger(p)||p<1||p>limit){
+    input.setCustomValidity(limit?'请输入 1 至 '+limit+' 的页码。':'当前资料不含这类页码。');input.reportValidity();return
    }
-   input.blur();show(front?p:p+v.offset)
+   input.blur();show(target)
   };
   $$('.zoomTools button',dialog).forEach((btn,i)=>btn.onclick=()=>scale(i===1?1:zoom+(i-1)*.25));
   const img=$('.readFrame img',dialog);
@@ -243,16 +304,37 @@ const courseReader=(()=>{
   open();switchTo(selected,page);$('.backRead',dialog).focus()
  }
  function switchTo(item,page){
-  v=item;
+  v=item;range=rangeFor(current.id,v);usePdf=false;
   localStorage.setItem('tk.lastCourse',current.id);localStorage.setItem('tk.lastVolume.'+current.id,v.id);
   $('#readVolume').value=v.id;
   const toc=$('#readToc');
   toc.replaceChildren(new Option('目录',''));
   toc.options[0].disabled=true;
-  for(const [pos,title] of v.toc)toc.add(new Option(title+' · '+pageName(v,pos),String(pos)));
+  for(const [pos,title] of v.toc)toc.add(new Option(title+' · '+(range?'起于':'')+pageName(v,pos,range),String(pos)));
   zoom=1;
   const saved=Number(localStorage.getItem(keys(current.id,v.id)));
   show(page?Number(page)+v.offset:Number.isInteger(saved)&&saved>0?saved:1)
+ }
+ function numbering(){
+  const input=$('#readNumber'),modes=$('#pageModes');
+  modes.hidden=!range;
+  let value=n<=v.offset?'前'+n:String(n-v.offset),total=v.pages.length-v.offset;
+  if(range){
+   const printed=bookPage(range,n);
+   const printButton=$('.usePrint',modes),pdfButton=$('.usePdf',modes);
+   printButton.textContent=printed.label+'页 '+printed.value;
+   pdfButton.textContent='PDF 页 '+n;
+   printButton.setAttribute('aria-pressed',String(!usePdf));
+   pdfButton.setAttribute('aria-pressed',String(usePdf));
+   if(!usePdf){
+    value=printed.prefix+printed.value;
+    total=printed.prefix==='目'?range.first-range.contents:printed.prefix==='前'?(range.contents||range.first)-1:
+     printed.prefix==='附'?v.pages.length-range.last:range.last-range.first+1
+   }
+  }
+  input.value=value;input.setCustomValidity('');
+  input.setAttribute('aria-label',range?(usePdf?'跳至 PDF 页':'跳至印刷页'):'跳至页码');
+  $('#readTotal').textContent='/ '+total
  }
  function show(p){
   n=clamp(p,v.pages.length);
@@ -261,11 +343,9 @@ const courseReader=(()=>{
   toc.selectedIndex=v.toc.reduce((idx,x,i)=>x[0]<=n?i+1:idx,0);
   const frame=$('.readFrame',dialog),img=$('img',frame);
   $('p',frame).hidden=true;revoke(dialog);
-  img.alt=v.title+' · '+pageName(v,n);
+  img.alt=volumeTitle(v,range)+' · '+pageName(v,n,range);
   dialog.dataset.url=pageUrl(blob,v,n);img.src=dialog.dataset.url;
-  $('#readNumber').value=n<=v.offset?'前'+n:String(n-v.offset);
-  $('#readNumber').setCustomValidity('');
-  $('#readTotal').textContent='/ '+(v.pages.length-v.offset);
+  numbering();
   $('.prevRead',dialog).disabled=n===1;$('.nextRead',dialog).disabled=n===v.pages.length;
   drawing=false;paint();scale(zoom);frame.scrollTo(0,0)
  }
@@ -348,7 +428,7 @@ const courseReader=(()=>{
   host.append(back,h);dialog.append(host);back.focus();return host
  }
  function pageEditor(){
-  const host=panel(v.title+' · '+pageName(v,n));
+  const host=panel(volumeTitle(v,range)+' · '+pageName(v,n,range));
   const input=document.createElement('textarea');input.value=here().note;input.maxLength=16000;
   input.placeholder='写下本页的重点或疑问…';input.setAttribute('aria-label','本页笔记');
   const msg=document.createElement('p');
@@ -364,12 +444,26 @@ const courseReader=(()=>{
   for(const [key,a] of entries){
    const [,vid,no]=key.split('.'),book=volume(current,vid);
    if(!book?.pages[+no-1])continue;
-   const label=[a.star?'书签':'',book.title,pageName(book,+no),a.marks.length?a.marks.length+' 处划线':'',a.note.slice(0,80)].filter(Boolean).join(' · ');
+   const pageRange=rangeFor(current.id,book);
+   const label=[a.star?'书签':'',volumeTitle(book,pageRange),pageName(book,+no,pageRange),a.marks.length?a.marks.length+' 处划线':'',a.note.slice(0,80)].filter(Boolean).join(' · ');
    host.append(inline(label,()=>{host.remove();switchTo(book);show(+no)},'pageAnnotation'))
   }
  }
  function refreshPreviews(id){
-  for(const el of $$('details.original[open]'))if(el.dataset.course===id)preview(el)
+  // An older question can still be on screen when its textbook is added.
+  for(const list of $$('.sourceList[data-refs]')){
+   const details=$$('details.original',list);
+   if(details[0]?.dataset.course!==id)continue;
+   const refs=JSON.parse(list.dataset.refs),mapped=refs.map(r=>printRange(id,r.volume,r.pagination));
+   const line=$('.sourceCitation',list.closest('.lesson'));
+   if(line)line.innerHTML=sourceLine(refs,mapped);
+   details.forEach((el,i)=>{
+    const pdfOnly=line&&refs[i].volume==='book';
+    $('summary small',el).textContent=sourceSummary(refs[i],mapped[i],pdfOnly);
+    for(const btn of $$('.pageJump',el))btn.innerHTML=refButton(mapped[i],Number(btn.dataset.previewPage),pdfOnly);
+    if(el.open)preview(el)
+   })
+  }
  }
  return {shelf,refreshPreviews}
 })();
