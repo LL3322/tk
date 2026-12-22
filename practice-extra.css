@@ -12,6 +12,17 @@ button.pointItem:hover{border-color:var(--link)}
 .pointChecklist .pointWeak{color:var(--amber)}
 .pointActions{margin-bottom:12px}
 .feedback .pointActions .btn{min-height:39px}
+.quizfoot [data-do=show][hidden],#pickedLetters:empty{display:none}
+#pickedLetters{min-width:0;color:var(--link);font-size:14px;font-weight:600;overflow-wrap:anywhere;text-align:right}
+.optionbtn .choiceExpected{margin-left:auto;flex:none;font-size:13px;font-weight:600}
+.submittedChoice{font-size:15px;color:var(--sub);margin:0 0 8px}
+.submittedChoice strong{margin-left:.5em;color:var(--ink);overflow-wrap:anywhere}
+.scoreReview{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--tint);color:var(--link);font-size:14px;line-height:1.55;padding:9px 12px;border-radius:12px;flex-basis:100%}
+.scoreReview .btn{flex:none;color:var(--link);background:var(--surface)}
+main>.scoreReview{margin-bottom:14px}
+.gradeCompare{margin:12px 0;list-style:none;padding:0;overflow:auto;max-height:40dvh}
+.gradeCompare li{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:14px;padding:10px 2px;line-height:1.5;border-bottom:1px solid var(--edge)}
+.gradeCompare span{font-variant-numeric:tabular-nums;color:var(--good);overflow-wrap:anywhere}
 .orderNotice{margin:9px 0;padding:6px 10px;background:var(--tint);border-radius:8px;color:var(--link);font-size:13px}
 .choiceReasons{margin:18px 0 4px;line-height:1.72}
 .choiceReasons h4{color:var(--ink);font-size:1.04em;margin:0 0 8px}

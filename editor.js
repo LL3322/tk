@@ -6,7 +6,7 @@ function editButton(q){
 }
 function editNotice(q,r){
  if(!q.localEdits){
-  if(r?.done&&r.userAns&&!r.manual&&!isSubjective(q)&&evaluate(q,r.userAns).is_correct!==r.isCorrect)
+  if(r?.done&&r.userAns&&!r.manual&&!isSubjective(q)&&gradeSubmission(q,r.userAns).is_correct!==r.isCorrect)
    return '<div class="editNotice">当前参考答案与当时的判分不一致，历史成绩未改动。</div>';
   return ''
  }
@@ -19,7 +19,7 @@ function replaceQuestion(target,q){
 function replaceRow(row,q){
  row.question=q;
  if(row.done){
-  const result=evaluate(q,row.userAns||'');
+  const result=gradeSubmission(q,row.userAns||'');
   Object.assign(row,{correctAns:result.correct_answer,flags:result.blank_results,parts:result.display_parts})
  }
  if(isSubjective(q)){

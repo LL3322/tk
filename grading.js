@@ -128,7 +128,8 @@ function blankOrderHint(q){
  const ranges=sets.map(g=>'第 '+g.join('、')+' 空').join(' 和 ');
  return ranges+(sets.length>1?'各组内':'')+'顺序不限'+(sets.flat().length<n?'，其余空固定':'')
 }
-function evaluate(q,user){
+// Lexical binding: a host WebView can install its own window.evaluate.
+const gradeSubmission=(q,user)=>{
  const type=q.qtype;
  let key=q.correct_answer.trim(),hits=[],display=[],ok=false;
  if(type.includes('填空')){
@@ -159,8 +160,9 @@ function evaluate(q,user){
  }else if(isSubjective(q))ok=!!user.trim()&&synonyms(key).some(t=>canonical(t)===canonical(user));
  else{
   key=choiceKey(key,q.options||[],type);
-  ok=!!key&&key===choiceKey(user,q.options||[],type)
+  const picked=choiceKey(user,q.options||[],type);
+  ok=!!picked&&picked===key
  }
  return {is_correct:ok,correct_answer:key,blank_results:hits,display_parts:display,explanation:q.explanation||''}
-}
+};
 

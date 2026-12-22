@@ -347,7 +347,7 @@
     r.right=filled(r)&&r.checks.length>0&&r.checks.every(Boolean);
     r.got=filled(r)?Math.round(pointScore(q,r.checks,r.max/100)*100):0
    }else{
-    const result=evaluate(q,userAnswer(r));
+    const result=gradeSubmission(q,userAnswer(r));
     r.right=filled(r)&&result.is_correct;
     r.got=isBlank(r.type)?Math.round(r.max*result.blank_results.filter(Boolean).length/r.units):r.right?r.max:0
    }
@@ -453,7 +453,7 @@
   let body='';
   if(q){
    if(isBlank(r.type)){
-    const result=evaluate(q,ans);
+    const result=gradeSubmission(q,ans);
     data.parts=result.display_parts;
     body=r.draft.map((v,i)=>`<div class="exBlank ${result.blank_results[i]?'exHit':'exMiss'}">${ic(result.blank_results[i]?'Check':'X',17)} 第 ${i+1} 空　${richText(v||'未答')}</div>`).join('')
    }else body=filled(r)?richText(reviewAnswer(q,data)):'未作答'

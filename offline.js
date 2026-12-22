@@ -83,6 +83,7 @@ const libraryStore=(()=>{
   return out
  }
  function newResult(s,qid,right,data,extra={}){
+  need(typeof right==='boolean','未取得有效判分，本题没有计入成绩。请刷新后重试。');
   // A copied result remains identifiable even after its session was deleted.
   const uid=crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   const record={id:s.next++,qid,right,removed:false,...resultExtras({
@@ -982,6 +983,55 @@ const libraryStore=(()=>{
   return {id,name:str(data.name,4000),mode:label(data.mode),data:rows,created_at,current_index:data.current_index,
    is_complete:!!data.is_complete,correct_count:rows.filter(r=>r.done&&r.isCorrect).length,total_count:rows.length}
  }
+ // Only offer repairs with a recorded answer and an unambiguous attempt. The
+ // draft alone isn't proof of submission. Never regrade a local edit or self-rating.
+ function scoreReviews(s){
+  const questions=new Map(s.questions.map(q=>[q.id,q]));
+  const failed=new Map(),linked=new Set(),reviews=new Map();
+  for(const r of s.results){
+   if(!r.right&&!r.examId&&!r.historyOnly&&!r.removed)failed.set(r.id,r)
+  }
+  if(!failed.size)return reviews;
+  for(const x of s.sessions)for(const row of x.data){
+   if(!failed.has(row.record))continue;
+   if(linked.has(row.record))failed.delete(row.record);
+   else linked.add(row.record)
+  }
+  for(const x of s.sessions){
+   const rows=[];
+   x.data.forEach((row,i)=>{
+    const record=failed.get(row.record);
+    if(!record||record.qid!==row.qid||!row.done||row.isCorrect||row.manual||!row.userAns)return;
+    const q=questions.get(row.qid);
+    if(!q?.subject_id||q.previous_version||q.localEdits||!['单选题','多选题','判断题'].includes(q.qtype))return;
+    const picked=row.userAns.toUpperCase();
+    if(!/^[A-O]{1,15}$/.test(picked)||new Set(picked).size!==picked.length||
+     (!q.is_multi&&picked.length!==1)||[...picked].some(c=>{
+      const j=c.charCodeAt(0)-65;return !q.options[j]?.trim()&&!q.option_figures?.[j]?.length
+     }))return;
+    if(row.order&&orderedChoices(q,row.order)!==row.order)return;
+    const grade=gradeSubmission(q,picked);
+    if(!grade.is_correct)return;
+    const shown=displayChoice(q,picked,row.order);
+    const reference=displayChoice(q,grade.correct_answer,row.order);
+    if(shown!==reference)return;
+    rows.push({index:i,record:row.record,qid:q.id,answer:row.userAns,shown,reference})
+   });
+   if(rows.length)reviews.set(x.id,rows)
+  }
+  return reviews
+ }
+ function repairScores(id,preview){
+  return protectedChange('修正练习判分',s=>{
+   const rows=scoreReviews(s).get(id);
+   need(rows?.length&&equal(rows,preview),'答卷已变化，请重新打开练习记录核对。');
+   const x=s.sessions.find(x=>x.id===id),ids=new Set(rows.map(r=>r.record));
+   for(const r of rows)x.data[r.index].isCorrect=true;
+   for(const r of s.results)if(ids.has(r.id))r.right=true;
+   x.correct_count=x.data.filter(r=>r.done&&r.isCorrect).length;
+   return rows.length
+  })
+ }
  function validateBackup(bundle){
   need(bundle?.format==='tk.backup'&&bundle.version===1,'请选择题库练习导出的备份文件。');
   const raw=bundle.state,used=new Set(),s=fresh();
@@ -999,8 +1049,9 @@ const libraryStore=(()=>{
   });
   const qs=new Map(s.questions.map(q=>[q.id,q]));
   s.results=list(raw.results,1000000).map(r=>{
-   need(qs.get(r.qid)?.subject_id&&typeof r.right==='boolean');
-   return {id:unique(r.id),qid:r.qid,right:r.right,removed:!!r.removed,...resultExtras(r)}
+   // A missing verdict was counted as wrong by older clients and omitted in JSON.
+   need(qs.get(r.qid)?.subject_id&&(typeof r.right==='boolean'||r.right===undefined&&r.uid&&!r.examId));
+   return {id:unique(r.id),qid:r.qid,right:r.right===true,removed:!!r.removed,...resultExtras(r)}
   });
   s.sessions=list(raw.sessions).map(x=>{
    const out=packSession(x,unique(x.id),x.created_at);
@@ -1037,7 +1088,9 @@ const libraryStore=(()=>{
     revised.set(k,revised.has(k)&&revised.get(k)!==q.subject_id?0:q.subject_id)
    }
    if(revised.size)for(const q of s.questions)if(!q.subject_id)subjects.set(q.id,revised.get(matchKey(q))||0);
-   return s.sessions.map(({data,...info})=>({...info,bankIds:[...new Set(data.map(row=>subjects.get(row.qid)))]}))
+   const reviews=scoreReviews(s);
+   return s.sessions.map(({data,...info})=>({...info,...(reviews.has(info.id)?{scoreReview:reviews.get(info.id)}:{}),
+    bankIds:[...new Set(data.map(row=>subjects.get(row.qid)))]}))
   }
   const questions=new Map(s.questions.map(q=>[q.id,q]));
   const active=s.questions.filter(q=>q.subject_id);
@@ -1060,7 +1113,7 @@ const libraryStore=(()=>{
     case 'sessions':{
      const x=find(s.sessions);
      return {...x,data:x.data.map(r=>{
-      const question=effective(questions.get(r.qid)),grade=r.done?evaluate(question,r.userAns):{};
+      const question=effective(questions.get(r.qid)),grade=r.done?gradeSubmission(question,r.userAns):{};
       return {...r,question,archived:!question.subject_id,correctAns:grade.correct_answer,parts:grade.display_parts,flags:grade.blank_results}
      })}
     }
@@ -1102,7 +1155,15 @@ const libraryStore=(()=>{
   if(kind==='submit'){
    const q=effective(questions.get(data.question_id)),snap=data.snapshot;
    need(samePrompt(q,snap),'题库已变更，请刷新页面。');
-   const result=evaluate(q,data.user_answer);
+   const result=gradeSubmission(q,data.user_answer);
+   // The visible letters and the stored source letters must agree before any write.
+   if(data.choiceCheck){
+    const {shown,order}=data.choiceCheck;
+    const picked=displayChoice(q,data.user_answer,order);
+    const key=displayChoice(q,result.correct_answer,order);
+    need(shown===picked&&result.is_correct===(!!shown&&shown===key),
+     '所选答案与判分不一致，已保留选择，未计入成绩。请刷新后重试。')
+   }
    if(!q.subject_id)return {...result,archived:true};
    const record=newResult(s,q.id,result.is_correct,data);
    return {...result,record_id:record.id}
@@ -1152,7 +1213,7 @@ const libraryStore=(()=>{
   throw Error('操作未完成，请刷新后重试。')
  }
  return {
-  readCourse,removeCourse,exportProgress,mergeProgress,mastery,undo,undoInfo,installCourse,
+  readCourse,removeCourse,exportProgress,mergeProgress,mastery,undo,undoInfo,installCourse,repairScores,
   api:(path,method='GET',data)=>{
    if(method==='DELETE'&&/^subjects\/(?:batch|\d+)$/.test(path)){
     const ids=path==='subjects/batch'?list(data.ids):[+path.split('/')[1]];

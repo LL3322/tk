@@ -79,6 +79,41 @@ function selectSessions(value){
  for(const box of $$('.recordid',main))box.checked=value??!box.checked;
  updateSessionSelection()
 }
+function scoreReviewBar(session){
+ const count=session?.scoreReview?.length;
+ if(!count)return '';
+ return '<div class="scoreReview"><span>'+count+' 题作答与参考答案一致，原记录为答错</span>'+
+  button('reviewScores:'+session.id,'核对判分','ListChecks','small outline')+'</div>'
+}
+async function reviewScores(id){
+ const current=screen==='quiz'&&run?.id===id;
+ if(current){
+  if(locked)return;
+  await syncSave();if(saveDirty)return
+ }
+ await refresh();
+ const rows=sessions.find(s=>s.id===id)?.scoreReview;
+ if(!rows?.length){
+  if(current)renderQuiz(true);else historyPage();
+  return tell('已核对，没有需要修正的判分。')
+ }
+ const list=rows.map(r=>'<li><strong>第 '+(r.index+1)+' 题</strong><span>你的答案 '+esc(r.shown)+'</span><span>参考答案 '+esc(r.reference)+'</span></li>').join('');
+ modal('核对判分','<p>以下 '+rows.length+' 题的作答与参考答案相同，原记录为答错。选项按本次练习的顺序显示。</p>'+
+  '<ul class="gradeCompare">'+list+'</ul><p class="muted">确认后将同步更新成绩、答题卡和错题本。手动改判和已编辑的题目保持原样。可在设置里撤销，最近一次撤销快照将被替换。</p>'+
+  '<div class="foot">'+button('close','取消',null,'outline')+button('applyScoreReview','修正 '+rows.length+' 题',null,'primary')+'</div>');
+ const apply=$('[data-do="applyScoreReview"]',pop);
+ apply.onclick=async()=>{
+  if(apply.disabled)return;
+  apply.disabled=true;
+  try{
+   const count=await libraryStore.repairScores(id,rows);
+   pop.close();await refresh();
+   if(current)await resume(id);else historyPage();
+   tell('已修正 '+count+' 题，答题卡和错题本已同步。')
+  }catch(e){apply.disabled=false;tell(e.message)}
+ }
+}
+eventMap.reviewScores=id=>reviewScores(+id);
 function historyPage(){
  screen='history';header();
  const rows=sessions.filter(s=>historyFilter==='all'||(historyFilter==='done')===s.is_complete);
@@ -95,7 +130,7 @@ function historyPage(){
  <label class="sessionPick"><input class="recordid" type="checkbox" value="${s.id}">
  <span class="recinfo"><strong>${esc(s.name)}</strong><small>${esc(new Date(s.created_at.replace(' ','T')+'Z').toLocaleString('zh-CN',{hour12:false}))}　${esc(s.mode)}</small></span></label>
  <div class="recstat"><strong>${s.is_complete?'已完成':'未完成'}</strong><small>共 ${s.total_count} 题　答对 ${s.correct_count} 题</small></div>
- <div class="actions">${s.is_complete?'':button('resume:'+s.id,'继续','Play','primary small')}${button('details:'+s.id,'查看答卷',null,'small outline')}${tool('renameS:'+s.id,'重命名','Pencil')+tool('deleteS:'+s.id,'删除','Trash2')}</div></div>`).join('')+'</div>')
+ <div class="actions">${s.is_complete?'':button('resume:'+s.id,'继续','Play','primary small')}${button('details:'+s.id,'查看答卷',null,'small outline')}${tool('renameS:'+s.id,'重命名','Pencil')+tool('deleteS:'+s.id,'删除','Trash2')}</div>${scoreReviewBar(s)}</div>`).join('')+'</div>')
  if(!rows.length)return;
  const boxes=$$('.recordid',main);
  let anchor=-1;
