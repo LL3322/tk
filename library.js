@@ -168,7 +168,11 @@ async function bookChanged(id,message){
  const inManager=pop.open&&!!$('.bookShelf',pop);
  await refresh();
  if(screen==='manage')manager();
- else if(screen==='home'&&!banks.length)welcome();
+ else if(screen==='home'){
+  const hadChapters=chapterPractice.available();
+  if(chapterPractice.reset()&&!hadChapters)mode='顺序';
+  home()
+ }
  courseReader.refreshPreviews(id);
  if(inManager)bookManager(null,message);
  else tell(message)

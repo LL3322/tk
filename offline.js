@@ -25,7 +25,7 @@ const libraryStore=(()=>{
    req.onsuccess=()=>{
     try{
      const state=req.result||fresh();
-     value=fn(state,store,extra.map(r=>r.result),books?books.result.map(courseInfo):[]);
+     value=fn(state,store,extra.map(r=>r.result),books?books.result:[]);
      if(write)store.put(state,'v1')
     }catch(e){reject(e);tx.abort()}
    };
@@ -167,6 +167,56 @@ const libraryStore=(()=>{
   return {id,title:volumes[0].title,volumes:volumes.length,available:true,
    pages:volumes.reduce((n,v)=>n+v.pages.length,0)}
  }
+ // Older banks cite printed pages. The local course TOC uses physical pages.
+ // Only the main textbook is eligible, never a chapter number on a slide deck.
+ const bookLabel=/教材|课本|教科书|textbook/i;
+ const slideLabel=/课件|幻灯片|讲义|slides?|ppt/i;
+ function chapterHeading(text){
+  const m=/^第\s*([\d０-９]+|[零〇一二三四五六七八九十百]+)\s*章[\s、.．:：-]*(.*)$/u.exec(text.trim());
+  if(!m)return;
+  let number=Number(m[1].normalize('NFKC'));
+  if(Number.isNaN(number)){
+   let digit=0;
+   number=0;
+   for(const ch of m[1]){
+    if(ch==='十'||ch==='百'){
+     number+=(digit||1)*(ch==='十'?10:100);digit=0
+    }else digit=Math.max(0,'零一二三四五六七八九'.indexOf(ch))
+   }
+   number+=digit
+  }
+  if(Number.isSafeInteger(number)&&number>0)return {number,title:m[2].trim()}
+ }
+ function chapterIndex({volumes}){
+  const v=volumes.find(v=>v.id==='book')||volumes[0];
+  if(!v||!Array.isArray(v.toc)||slideLabel.test(v.id+' '+v.title)&&!bookLabel.test(v.title))return;
+  const pages=new Array(v.pages.length+1);
+  let current;
+  for(const [start,text] of [...v.toc].sort((a,b)=>a[0]-b[0])){
+   const heading=chapterHeading(text);
+   if(!heading&&!/^(附录|参考文献|索引|后记|appendix|references|index)/i.test(text.trim()))continue;
+   if(current)pages.fill(current.chapter,current.start,start);
+   current=heading?{chapter:heading,start}:null
+  }
+  if(current)pages.fill(current.chapter,current.start);
+  return {id:v.id,offset:v.offset,pages}
+ }
+ function chapterInfo(q,books){
+  const course=q.lesson?.course;
+  if(q.chapter)return {course,chapter:q.chapter};
+  const book=books.get(course);
+  let hasBookRefs=false;
+  for(const ref of q.lesson?.refs||[]){
+   if(slideLabel.test(ref.label))continue;
+   if(ref.volume==='book'||bookLabel.test(ref.label)||ref.volume===book?.id)hasBookRefs=true;
+   if(ref.volume!==book?.id)continue;
+   for(const page of ref.pages){
+    const chapter=book.pages[page+book.offset];
+    if(chapter)return {course,chapter,chapterFromPage:true}
+   }
+  }
+  return {course,hasBookRefs}
+ }
  function bankCourses(items,books){
   const ids=new Set(items.map(q=>q.lesson?.course).filter(Boolean));
   return Array.from(ids,id=>books.find(b=>b.id===id)||{id,title:id,available:false,volumes:0,pages:0})
@@ -286,6 +336,12 @@ const libraryStore=(()=>{
    return v
   });
   if(q.lesson!==undefined)item.lesson=lesson(q.lesson);
+  if(q.chapter!==undefined){
+   const c=q.chapter;
+   need(Number.isSafeInteger(c?.number)&&c.number>0&&typeof c.title==='string'&&c.title.trim()&&c.title.length<=256,
+    at+'教材章节应包含正整数章号和章名。');
+   item.chapter={number:c.number,title:c.title.trim()}
+  }
   return item
  }
  // Imported fields remain the identity for updates, duplicates and progress transfers.
@@ -406,7 +462,7 @@ const libraryStore=(()=>{
   for(const r of state.results)ids.get(r.qid)?.done.add(r.qid);
   return [...byId.values()]
  }
- function matchBanks(from,to){
+ function matchBanks(from,to,updating){
   const pairs=new Map();
   let ambiguous=0;
   const lhs=from.index.size<=to.index.size?from.index:to.index;
@@ -427,15 +483,24 @@ const libraryStore=(()=>{
     else ambiguous++
    }
   }
+  // A chapter-only update can include indistinguishable repeated stems. Require
+  // every other imported field in the entire bank, including order, to match.
+  if(updating&&ambiguous&&from.items.length===to.items.length){
+   const basis=({id,subject_id,localEdits,chapter,...q})=>q;
+   if(from.items.every((q,i)=>equal(basis(q),basis(to.items[i])))){
+    from.items.forEach((q,i)=>pairs.set(q.id,to.items[i].id));
+    ambiguous=0
+   }
+  }
   if(!pairs.size)return;
   let done=0,both=0;
   for(const [id,qid] of pairs)if(from.done.has(id)){done++;if(to.done.has(qid))both++}
   return {from,to,pairs,ambiguous,done,both}
  }
- function candidates(sources,targets){
+ function candidates(sources,targets,updating=false){
   const rows=[];
   for(const a of sources)for(const b of targets){
-   const row=matchBanks(a,b);
+   const row=matchBanks(a,b,updating);
    if(row)rows.push(row)
   }
   return rows.sort((a,b)=>b.pairs.size-a.pairs.size||
@@ -522,6 +587,9 @@ const libraryStore=(()=>{
   const material=JSON.stringify(qs);
   for(const bank of s.banks){
    const old=s.questions.filter(q=>q.subject_id===bank.id).map(({id,subject_id,localEdits,...rest})=>rest);
+   if(old.length!==qs.length)continue;
+   // Re-importing an edition without chapters must not remove newer labels.
+   old.forEach((q,i)=>{if(!qs[i].chapter)delete q.chapter});
    if(JSON.stringify(old)===material)return {id:bank.id,name:bank.name,count:qs.length,duplicate:true}
   }
  }
@@ -535,6 +603,7 @@ const libraryStore=(()=>{
   const oldById=new Map(from.items.map(q=>[q.id,q])),archived=new Map();
   for(const q of next){
    const old=oldById.get(q.id);
+   if(!q.chapter&&old?.chapter&&old.lesson?.course===q.lesson?.course)q.chapter=old.chapter;
    if(old?.localEdits){
     try{setEdits(q,old.localEdits)}
     catch{throw Error('第 '+old.number+' 题的本机修改和新版本不兼容。请先导出备份，再恢复该题原文，或将新版另存为新题库。')}
@@ -590,7 +659,7 @@ const libraryStore=(()=>{
    const dup=sameBank(prior,qs);
    if(dup)return media?commit(s=>{unchanged(s,prior);return dup}):dup;
    const file=banksByContent({banks:[{id:1,name}],questions:qs.map(q=>({id:q.number,...q,subject_id:1})),results:[]});
-   const rows=candidates(banksByContent(prior),file).filter(x=>!x.ambiguous);
+   const rows=candidates(banksByContent(prior),file,true).filter(x=>!x.ambiguous);
    if(rows.length){
     const choice=await pick(rows);
     if(!choice)return;
@@ -879,7 +948,7 @@ const libraryStore=(()=>{
   const retained=new Set(s.sessions.flatMap(x=>x.data.map(r=>r.qid)));
   s.questions=s.questions.filter(q=>q.subject_id||retained.has(q.id))
  }
- function route(s,path,method,data,books=[]){
+ function route(s,path,method,data,indexes=[]){
   const [url,search]=path.split('?'),[kind,key,act]=url.split('/'),id=+key;
   const find=(items,k=id)=>{const x=items.find(r=>r.id===k);need(x,'内容已变更，请返回首页重试。');return x};
   if(method==='GET'&&kind==='learning'){
@@ -905,14 +974,17 @@ const libraryStore=(()=>{
   const stats=q=>history.get(q.id)||{status:'new',correct:false,streak:0,wrong_count:0,attempts:0,at:0,last:0};
   if(method==='GET'){
    switch(kind){
-    case 'groups':return s.groups.map(g=>({...g,subjects:s.banks.filter(b=>b.group_id===g.id).map(b=>{
-     const items=active.filter(q=>q.subject_id===b.id);
-     return {...b,question_count:items.length,courses:bankCourses(items,books)}
-    })}));
+    case 'groups':{
+     const books=indexes.map(courseInfo);
+     return s.groups.map(g=>({...g,subjects:s.banks.filter(b=>b.group_id===g.id).map(b=>{
+      const items=active.filter(q=>q.subject_id===b.id);
+      return {...b,question_count:items.length,courses:bankCourses(items,books)}
+     })}));
+    }
     case 'overview':{
-     const group=practiceGroups();
+     const group=practiceGroups(),books=new Map(indexes.map(index=>[index.id,chapterIndex(index)]));
      return active.map(effective).map(q=>({id:q.id,edited:!!q.localEdits,practiceGroup:group(q),bank:q.subject_id,number:q.number,type:q.qtype,scope:q.scope,tags:q.tags,
-     score:q.score,blank_count:q.blank_count,paper:q.paper,description:q.description,topic:q.lesson?.title||'',...stats(q)}))
+     score:q.score,blank_count:q.blank_count,paper:q.paper,description:q.description,topic:q.lesson?.title||'',...chapterInfo(q,books),...stats(q)}))
     }
     case 'sessions':{
      const x=find(s.sessions);
@@ -1028,10 +1100,10 @@ const libraryStore=(()=>{
      return true
     },keys)
    }
-   return transact(method!=='GET',(s,store,extra,books)=>route(s,path,method,data,books),[],path==='groups')
+   return transact(method!=='GET',(s,store,extra,indexes)=>route(s,path,method,data,indexes),[],path==='groups'||path==='overview')
   },
-  summary:()=>transact(false,(s,store,extra,books)=>[
-   ...['groups','overview','sessions','learning'].map(path=>route(s,path,'GET',undefined,books)),books
+  summary:()=>transact(false,(s,store,extra,indexes)=>[
+   ...['groups','overview','sessions','learning'].map(path=>route(s,path,'GET',undefined,indexes)),indexes.map(courseInfo)
   ],[],true),
   backup:()=>transact(false,state=>({format:'tk.backup',version:1,created:new Date().toISOString(),state,profile:window.tkProfile?.export()})),
   restore,validateBackup,install,mergeBackup

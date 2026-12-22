@@ -60,6 +60,7 @@ const bankConversionPrompt = String.raw`请把我附上的试卷或题库（Word
 转换规则
 1. format 固定为 "tk.bank"，version 为数字 1，name 填实际题库名称。questions 是非空数组。每题必填 number、qtype、content、correct_answer。number 从 1 连续编号，整份文件不重复。题干和答案都是非空字符串。
 2. scope 填试卷年份、卷名或章节，description 记录原题号，tags 是知识点字符串，score 是非负数字，explanation 存原解析。name 和 scope 各不超过 256 个字符。没有的可选字段请省略，不填 null。
+如能核实配套教材目录和题目归属，可在每题附加 "chapter":{"number":2,"title":"一元二次方程"}。number 用教材的正整数章号，title 填不带章号的章名（最多 256 字）。保留 scope 中的试卷出处。跨章题按主要考点只归入一章，不要用课件章号代替教材章号，无法核实就省略。
 试卷题如能核实原卷信息，可附 "paper":{"number":2,"total":40,"status":"verified"}。同一套原卷用相同的 scope。paper.number 是从 1 起的原卷题号，paper.total 是整套卷子的题号上限，缺号也计在内。同卷同一编号只收一次，保留该题的各小问。无法确认原卷编号或总数时省略 paper。status 取 verified（原题已核实）、partial（有裁切或待核内容）或 substitute（代练）。不要把代练标作已核实的原题。
 3. qtype 只能是 "单选题"、"多选题"、"判断题"、"填空题"、"简答题" 或 "分析题"。单选题和多选题的 options 按原顺序放 2 至 15 个选项文本，不带字母前缀。纯图片选项写空字符串 ""，保留它在数组中的位置。单选题答案写 "B"，多选题写 "AC" 这样的连续大写字母，按选项顺序排列。判断题固定用 ["正确", "错误"]，对写 "A"，错写 "B"。
 4. 填空题每空用 ____ 标记，按顺序用 | 分隔各空答案，同一空的等价答案用 ~ 分隔。空数必须与答案组数一致，最多 80 空。允许调换次序时可用 "blank_groups":[[1,2,3],[4,6]]，表示前 3 空组内可换序，第 4 和第 6 空也可互换。空号从 1 起，同一空号不能重复出现，未列出的空位置固定。只有全部空都能互换时才可在 description 写“顺序不限”。填空题、简答题和分析题的 options 都填 []。
