@@ -255,6 +255,14 @@ const libraryStore=(()=>{
   },keys)
  }
  const slotCount=s=>(s.replace(mathTokens(),' ').match(/_{2,}|＿{2,}|[（(][\s　_＿]*[）)]/g)||[]).length;
+ function optionReasons(q,value){
+  const msg='第 '+q.number+' 题的逐项解析须按原顺序为每个选项填写一条理由，每条最多 6000 字。';
+  // A self-graded problem may contain alternatives in the stem, without a choice key.
+  const keyed=['单选题','多选题','判断题'].includes(q.qtype);
+  need(Array.isArray(value)&&value.length>=2&&value.length<=15&&(!keyed||value.length===q.options.length)&&
+   value.every(s=>typeof s==='string'&&s.trim()&&s.length<=6000),msg);
+  return value.slice()
+ }
  function question(q){
   const {number,qtype,content,correct_answer,score=0}=q;
   need(['单选题','多选题','填空题','简答题','分析题','判断题'].includes(qtype),'不支持此题型。');
@@ -342,6 +350,7 @@ const libraryStore=(()=>{
     at+'教材章节应包含正整数章号和章名。');
    item.chapter={number:c.number,title:c.title.trim()}
   }
+  if(q.option_explanations!==undefined)item.option_explanations=optionReasons(item,q.option_explanations);
   return item
  }
  // Imported fields remain the identity for updates, duplicates and progress transfers.
@@ -358,7 +367,7 @@ const libraryStore=(()=>{
   need(changes&&typeof changes==='object'&&!Array.isArray(changes),'没有收到有效的修改。');
   const patch={};
   for(const [field,value] of Object.entries(changes)){
-   need(['content','options','correct_answer','explanation','points','lesson'].includes(field),'不能修改题号、题型、配图或资料索引。');
+   need(['content','options','correct_answer','explanation','option_explanations','points','lesson'].includes(field),'不能修改题号、题型、配图或资料索引。');
    if(equal(value,base[field]))continue;
    if(field==='options'){
     need(Array.isArray(value)&&value.length===base.options.length,'请保留原选项的数量和顺序。');
@@ -367,6 +376,8 @@ const libraryStore=(()=>{
       (!!s.trim()===!!base.options[i].trim()||base.option_figures?.[i]?.length),'请检查选项 '+String.fromCharCode(65+i)+' 的文字。');
      return s
     })
+   }else if(field==='option_explanations'){
+    patch.option_explanations=optionReasons(base,value)
    }else if(field==='points'){
     need(base.points?.length&&Array.isArray(value)&&value.length===base.points.length,'请保留原有得分点数量。');
     patch.points=value.map(v=>{need(str(v).trim(),'得分点不能为空。');return v})
@@ -462,6 +473,14 @@ const libraryStore=(()=>{
   for(const r of state.results)ids.get(r.qid)?.done.add(r.qid);
   return [...byId.values()]
  }
+ // Some packs also print the exact page list in the last lesson section.
+ // Compare the prose separately only when that line can be recreated from refs.
+ function lessonWithoutPages(lesson){
+  if(!lesson?.refs)return lesson;
+  const {refs,sections,...rest}=lesson;
+  const pages=refs.map(r=>r.label+' '+r.pages.join('、')).join('　');
+  return {...rest,sections:sections.map(([title,text])=>[title,text===pages?'':text])}
+ }
  function matchBanks(from,to,updating){
   const pairs=new Map();
   let ambiguous=0;
@@ -483,10 +502,13 @@ const libraryStore=(()=>{
     else ambiguous++
    }
   }
-  // A chapter-only update can include indistinguishable repeated stems. Require
-  // every other imported field in the entire bank, including order, to match.
+  // Chapter labels, choice notes and their page references can be added to a
+  // bank with repeated stems. Still require all other fields and order to match.
   if(updating&&ambiguous&&from.items.length===to.items.length){
-   const basis=({id,subject_id,localEdits,chapter,...q})=>q;
+   const basis=({id,subject_id,localEdits,chapter,option_explanations,...q})=>{
+    if(q.lesson)q.lesson=lessonWithoutPages(q.lesson);
+    return q
+   };
    if(from.items.every((q,i)=>equal(basis(q),basis(to.items[i])))){
     from.items.forEach((q,i)=>pairs.set(q.id,to.items[i].id));
     ambiguous=0
@@ -586,10 +608,20 @@ const libraryStore=(()=>{
  function sameBank(s,qs){
   const material=JSON.stringify(qs);
   for(const bank of s.banks){
-   const old=s.questions.filter(q=>q.subject_id===bank.id).map(({id,subject_id,localEdits,...rest})=>rest);
+   const old=s.questions.filter(q=>q.subject_id===bank.id).map(({id,subject_id,localEdits,chapter,option_explanations,...rest})=>
+    ({...rest,chapter,option_explanations}));
    if(old.length!==qs.length)continue;
-   // Re-importing an edition without chapters must not remove newer labels.
-   old.forEach((q,i)=>{if(!qs[i].chapter)delete q.chapter});
+   // Compare older editions without stripping the richer data from storage.
+   old.forEach((q,i)=>{
+    const incoming=qs[i];
+    if(!incoming.chapter)delete q.chapter;
+    if(q.option_explanations&&!incoming.option_explanations){
+     delete q.option_explanations;
+     const refs=incoming.lesson?.refs;
+     if(refs?.every(r=>q.lesson?.refs?.some(t=>t.volume===r.volume&&t.label===r.label&&r.pages.every(p=>t.pages.includes(p))))&&
+        equal(lessonWithoutPages(q.lesson),lessonWithoutPages(incoming.lesson)))q.lesson=incoming.lesson
+    }
+   });
    if(JSON.stringify(old)===material)return {id:bank.id,name:bank.name,count:qs.length,duplicate:true}
   }
  }
@@ -604,7 +636,10 @@ const libraryStore=(()=>{
   for(const q of next){
    const old=oldById.get(q.id);
    if(!q.chapter&&old?.chapter&&old.lesson?.course===q.lesson?.course)q.chapter=old.chapter;
+   const sameChoices=old&&q.qtype===old.qtype&&samePrompt(q,old)&&equal(q.option_figures,old.option_figures);
+   if(!q.option_explanations&&sameChoices&&old.option_explanations)q.option_explanations=old.option_explanations;
    if(old?.localEdits){
+    need(sameChoices||!old.localEdits.option_explanations,'第 '+old.number+' 题的题干、答案或选项已有变化，无法直接沿用本机的逐项解析。请将新版另存为新题库，或先备份并恢复该题原文。');
     try{setEdits(q,old.localEdits)}
     catch{throw Error('第 '+old.number+' 题的本机修改和新版本不兼容。请先导出备份，再恢复该题原文，或将新版另存为新题库。')}
    }
@@ -1010,7 +1045,7 @@ const libraryStore=(()=>{
   if(kind==='questions'&&method==='PUT'){
    const base=find(s.questions),snap=data.snapshot,now=effective(base);
    need(base.subject_id&&snap?.id===id&&snap.subject_id===base.subject_id&&samePrompt(now,snap)&&
-    ['number','qtype','scope','description','explanation','points','lesson','localEdits','figure','figures','option_figures','explanation_figures'].every(k=>equal(now[k],snap[k])),
+    ['number','qtype','scope','description','explanation','option_explanations','points','lesson','localEdits','figure','figures','option_figures','explanation_figures'].every(k=>equal(now[k],snap[k])),
     '这道题已经发生变化。请重新打开编辑器后再修改。');
    return setEdits(base,data.changes)
   }

@@ -49,12 +49,34 @@ function formattedAnswer(q){
  }
  return html+block
 }
+function optionAnalysis(q,r){
+ if(!q.option_explanations?.length)return '';
+ const keyed=!isText(q);
+ const key=keyed?choiceKey(r.correctAns||q.correct_answer,q.options,q.qtype):'';
+ const given=keyed&&r.userAns&&!r.manual?choiceKey(r.userAns,q.options,q.qtype):'';
+ const edits=q.localEdits;
+ const notice=(edits?.options||edits?.content||edits?.correct_answer)&&!edits.option_explanations?
+  '<div class="orderNotice">本机已修改题目，以下理由沿用导入版。可在「编辑题目」中同步修订。</div>':'';
+ const rows=keyed?orderedChoices(q,r.order).map((i,pos)=>{
+  if(!hasChoice(q,i))return '';
+  const source=String.fromCharCode(65+i),letter=String.fromCharCode(65+pos);
+  const include=key.includes(source),miss=given&&given.includes(source)!==include;
+  const hint=miss?'<span class="choiceMistake">'+(include?'漏选':'误选')+'</span>':'';
+  const label=choiceText(q.options[i],i)||'见选项图';
+  return `<li class="choiceReason${include?' shouldPick':''}">
+   <div class="reasonHeading"><span class="reasonLetter">${letter}</span><span class="reasonLabel">${include?'应选':'不选'}</span>${hint}<strong>${richText(label)}</strong></div>
+   <div class="reasonText">${richText(q.option_explanations[i])}</div></li>`
+ }).join(''):q.option_explanations.map(s=>'<li class="choiceReason">'+richText(s)+'</li>').join('');
+ return '<section class="choiceReasons"><h4>逐项解析</h4>'+notice+'<ol>'+rows+'</ol></section>'
+}
 function analysisHTML(q,r={},includePoints=true,controls=''){
  r=r||{};
  const formatted=q.answer_layout?.length>0;
  const key=r.correctAns||q.correct_answer||'';
  const answer=humanAnswer(q,isText(q)?key:displayChoice(q,key,r.order),r.parts);
- const mapping=r.order?.some((v,i)=>v!==i)?'<div class="orderNotice">解析沿用原题编号。原题 → 本次　'+orderedChoices(q,r.order).map((_,i)=>{
+ const reasons=optionAnalysis(q,r);
+ const note=reasons?'逐项解析按本次顺序显示，原卷标注沿用原编号。':'解析沿用原题编号。';
+ const mapping=r.order?.some((v,i)=>v!==i)?'<div class="orderNotice">'+note+'原题 → 本次　'+orderedChoices(q,r.order).map((_,i)=>{
   const c=String.fromCharCode(65+i);
   return c+' → '+displayChoice(q,c,r.order)
  }).join('　')+'</div>':'';
@@ -64,7 +86,7 @@ function analysisHTML(q,r={},includePoints=true,controls=''){
  if(!q.localEdits?.explanation&&!q.lesson&&!q.explanation_figures?.length&&!hasMath(split[0])&&why.length>1&&why[0].length<70&&!/存疑|原卷|歧义/.test(why[0]))why.shift();
  const body=formatted?formattedAnswer(q):richText(answer);
  const pictures=formatted?'':pictureGroup(q.explanation_figures,'解析图');
- return `<div class="explain"><b>参考答案</b><div class="answerText">${body}</div>${controls}${points}${mapping}<div class="why">${richText(why.join('\n'))}</div>${pictures}${split[1]?`<small class="source">${ic('BookOpen',15)}${esc(split[1])}</small>`:''}</div>${lessonHTML(q)}`
+ return `<div class="explain"><b>参考答案</b><div class="answerText">${body}</div>${controls}${points}${mapping}<div class="why">${richText(why.join('\n'))}</div>${pictures}${split[1]?`<small class="source">${ic('BookOpen',15)}${esc(split[1])}</small>`:''}${reasons}</div>${lessonHTML(q)}`
 }
 // Formatting is display-only. Grading, saved drafts and duplicate detection use the original strings.
 const hasMath=value=>/\\[([]|\$/.test(value||'');

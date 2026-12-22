@@ -13,7 +13,7 @@ function editNotice(q,r){
  return '<div class="editNotice">'+ic('Pencil',15)+(r?.done?'本机已修改，显示修订后的题目和答案。对错和成绩保留当时的记录。':'本机已修改，可在编辑时恢复原题。')+'</div>'
 }
 function replaceQuestion(target,q){
- delete target.localEdits;delete target.answer_layout;
+ delete target.localEdits;delete target.answer_layout;delete target.option_explanations;
  Object.assign(target,q)
 }
 function replaceRow(row,q){
@@ -55,7 +55,7 @@ async function showCorrection(q){
 (()=>{
  const dialog=$('#questionEditor'),get=s=>$(s,dialog),all=s=>$$(s,dialog);
  const letter=i=>String.fromCharCode(65+i);
- const field=(name,value,attrs,rows=2)=>`<label class="editField"><span>${esc(name)}</span><textarea rows="${rows}" maxlength="80000" ${attrs}>${esc(value)}</textarea></label>`;
+ const field=(name,value,attrs,rows=2,max=80000)=>`<label class="editField"><span>${esc(name)}</span><textarea rows="${rows}" maxlength="${max}" ${attrs}>${esc(value)}</textarea></label>`;
  const norm=s=>String(s??'').replace(/\r\n?/g,'\n');
  function keyFields(q){
   if(q.blank_count)return `<small>每空单独填写，同一空的多种正确写法用 ~ 隔开。${esc(blankOrderHint(q)||'')}</small>`+
@@ -81,6 +81,10 @@ async function showCorrection(q){
    ${keyFields(q)}
    ${field('解析',q.explanation,'id="editExplanation"',3)}
    ${pictureGroup(q.explanation_figures,'解析图')}
+   ${!isText(q)||q.option_explanations?`<details class="editLesson"><summary>逐项解析${ic('ChevronDown',17)}</summary>
+    <small>${isText(q)?'请保留题干中的原选项标注。':'按原题顺序填写理由，系统自动标注应选或不选。'}修改题目后，请同步检查理由。</small>
+    ${(isText(q)?q.option_explanations:q.options).map((s,i)=>field(isText(q)?'第 '+(i+1)+' 条':letter(i)+' · '+(choiceText(s,i)||'选项图'),q.option_explanations?.[i]||'','data-edit-reason="'+i+'"',2,6000)).join('')}
+    <small>请填全每一项。原题没有逐项解析时，也可以全部留空。</small></details>`:''}
    ${lesson?`<details class="editLesson"><summary>知识点讲解${ic('ChevronDown',17)}</summary>
     ${field('知识点标题',lesson.title,'id="editTopic"',1)}
     ${lesson.sections.map(([h,t],i)=>field('小标题 '+(i+1),h,'data-edit-heading="'+i+'"',1)+field('讲解 '+(i+1),t,'data-edit-text="'+i+'"',3)).join('')}
@@ -93,6 +97,11 @@ async function showCorrection(q){
   const take=(k,v)=>{if(norm(base[k])!==v)changes[k]=v};
   take('content',get('#editStem').value);
   take('explanation',get('#editExplanation').value);
+  const reasons=all('[data-edit-reason]').map(x=>x.value);
+  if(base.option_explanations||reasons.some(s=>s.trim())){
+   if(reasons.some(s=>!s.trim()))throw Error('请在「逐项解析」中为每个选项填写理由。');
+   if(reasons.some((s,i)=>s!==norm(base.option_explanations?.[i])))changes.option_explanations=reasons
+  }
   if(!isText(base)){
    const options=base.options.map((s,i)=>get('[data-edit-option="'+i+'"]')?.value??s);
    if(options.some((s,i)=>s!==norm(base.options[i])))changes.options=options;
@@ -120,7 +129,7 @@ async function showCorrection(q){
   return changes
  }
  function preview(base,changes,reveal){
-  const q={...base,...changes};
+  const q={...base,...changes,localEdits:changes};
   if(changes.lesson)q.lesson={...base.lesson,...changes.lesson};
   if(changes.correct_answer!==undefined)delete q.answer_layout;
   const key=isText(q)?q.correct_answer:choiceKey(q.correct_answer,q.options,q.qtype);
