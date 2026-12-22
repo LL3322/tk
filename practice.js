@@ -384,7 +384,7 @@ function questionInputs(q,r,seen,study=isStudy()){
  if(isText(q)){
   if(study)return '';
   const vals=r.done?(isSubjective(q)?[r.userAns]:r.userAns.split('|||')):r.draft;
-  const label=q.description?.split(' · ')[1]||'';
+  const label=q.blank_count?blankOrderHint(q):q.description?.split(' · ')[1]||'';
   const formula=/[∗δ=⁴]/.test(q.correct_answer);
   return `${label?'<small class="orderhint">'+esc(label.replace('分组不限序','每两空一组，组内顺序不限'))+'</small>':''}
  <div class="fields">${Array.from({length:blanks(q)},(_,i)=>`<label class="inputrow ${r.flags?.length&&!r.manual?(r.flags[i]?'hit':'miss'):''}"><span>${q.blank_count?'第 '+(i+1)+' 空':'作答'}</span>${q.blank_count?`<input autocomplete="off" autocapitalize="off" spellcheck="false" class="blank" data-pos="${i}" value="${esc(vals[i]||'')}" placeholder="填写答案" ${seen?'readonly':''}>`:`<textarea class="blank" data-pos="0" placeholder="写下要点，提交后对照答案自评" ${seen?'readonly':''}>${esc(vals[0]||'')}</textarea>`}${r.flags?.length&&!r.manual?ic(r.flags[i]?'Check':'X',17):''}</label>`).join('')}</div>

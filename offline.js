@@ -13,16 +13,19 @@ const libraryStore=(()=>{
   });
   return dbPromise
  }
- async function transact(write,fn,keys=[]){
+ async function transact(write,fn,keys=[],withBooks=false){
   const db=await connect();
   return new Promise((resolve,reject)=>{
    const tx=db.transaction('library',write?'readwrite':'readonly'),store=tx.objectStore('library');
-   const extra=keys.map(key=>store.get(key)),req=store.get('v1');
+   const extra=keys.map(key=>store.get(key));
+   // Read the small indexes in the same snapshot as the banks. Never enumerate media blobs.
+   const books=withBooks&&store.getAll(IDBKeyRange.bound('index:','index:\uffff'));
+   const req=store.get('v1');
    let value;
    req.onsuccess=()=>{
     try{
      const state=req.result||fresh();
-     value=fn(state,store,extra.map(r=>r.result));
+     value=fn(state,store,extra.map(r=>r.result),books?books.result.map(courseInfo):[]);
      if(write)store.put(state,'v1')
     }catch(e){reject(e);tx.abort()}
    };
@@ -140,8 +143,9 @@ const libraryStore=(()=>{
   });
   need(sections.length,'知识点讲解不能为空。');
   const data={title:label(raw.title),sections};
+  if(raw.course!==undefined)data.course=courseId(raw.course);
   if(raw.refs?.length){
-   data.course=courseId(raw.course);
+   need(data.course,'原页索引缺少课程标识。');
    data.refs=list(raw.refs,16).map(ref=>{
     const pages=list(ref.pages,30).map(n=>num(n));need(pages.length);
     return {volume:courseId(ref.volume),label:label(ref.label),pages}
@@ -158,9 +162,47 @@ const libraryStore=(()=>{
    req.onerror=()=>reject(Error('无法读取本机学习包。'))
   })
  }
- async function removeCourse(id){
-  courseId(id);
-  return transact(true,(s,store)=>{store.delete('index:'+id);store.delete('media:'+id)})
+ function courseInfo(index){
+  const {id,volumes}=index;
+  return {id,title:volumes[0].title,volumes:volumes.length,available:true,
+   pages:volumes.reduce((n,v)=>n+v.pages.length,0)}
+ }
+ function bankCourses(items,books){
+  const ids=new Set(items.map(q=>q.lesson?.course).filter(Boolean));
+  return Array.from(ids,id=>books.find(b=>b.id===id)||{id,title:id,available:false,volumes:0,pages:0})
+ }
+ const courseKeys=id=>['index:'+courseId(id),'media:'+id];
+ function storeCourse(s,store,media){
+  const {index,blob}=media;
+  const [indexKey,mediaKey]=courseKeys(index.id);
+  const limits=new Map(index.volumes.map(v=>[v.id,v.pages.length-v.offset]));
+  for(const q of s.questions){
+   if(!q.subject_id||q.lesson?.course!==index.id)continue;
+   for(const ref of q.lesson.refs||[]){
+    need(ref.pages.every(p=>p<=limits.get(ref.volume)),'该学习包缺少已关联题库引用的原页。请使用配套版本。')
+   }
+  }
+  store.put(index,indexKey);
+  store.put(blob,mediaKey)
+ }
+ async function installCourse(media){
+  const id=courseId(media.index.id);
+  const install=(s,store)=>storeCourse(s,store,media);
+  // The ZIP's bank is never installed via this path. Existing progress and selection stay in place.
+  if(await readCourse(id))return protectedChange('更新教材',install,courseKeys(id));
+  return transact(true,(s,store,[index])=>{
+   need(!index,'其他页面刚刚导入了同一课程，请刷新后再更新教材。');
+   return install(s,store)
+  },['index:'+id])
+ }
+ function removeCourse(id,linked=[]){
+  const keys=courseKeys(id);
+  return protectedChange('删除教材',(s,store,loadProfile,local,[index])=>{
+   need(index,'该教材已移除，请刷新页面。');
+   need(!s.questions.some(q=>q.subject_id&&q.lesson?.course===id&&!linked.includes(q.subject_id)),
+    '有新的题库关联了这套教材，请刷新页面后再删除。');
+   keys.forEach(key=>store.delete(key))
+  },keys)
  }
  function question(q){
   const {number,qtype,content,correct_answer,score=0}=q;
@@ -188,7 +230,28 @@ const libraryStore=(()=>{
   const item={number,qtype,score,scope:str(q.scope,256),tags:str(q.tags),description:str(q.description),content,correct_answer,
    explanation:str(q.explanation),options,figure,blank_count,is_multi:qtype==='多选题'};
   // Keep migration metadata separate from the displayed and graded fields.
+  if(q.blank_groups!==undefined){
+   need(qtype==='填空题',at+'换序组仅用于填空题。');
+   item.blank_groups=blankGroups(q,blank_count)
+  }
+  if(q.paper!==undefined){
+   const p=q.paper;
+   need(p&&item.scope&&Number.isInteger(p.total)&&p.total>0&&p.total<=10000&&
+    Number.isInteger(p.number)&&p.number>=1&&p.number<=p.total&&
+    ['verified','partial','substitute'].includes(p.status??'verified'),at+'原卷题号、总题数或收录状态有误。');
+   item.paper={number:p.number,total:p.total,status:p.status??'verified',note:str(p.note,500)}
+  }
   if(q.original_scope!==undefined)item.original_scope=str(q.original_scope,256);
+  // Exact previous edition of an item with a corrected prompt or format.
+  // Never use an ordinal by itself to transfer progress.
+  if(q.previous_version!==undefined){
+   const old=q.previous_version;
+   need(old&&typeof old==='object'&&!Array.isArray(old)&&old.previous_version===undefined&&
+    old.original_scope===undefined&&old.original_answer===undefined&&old.scope===item.scope&&
+    old.description?.split(' · ')[0]===item.description.split(' · ')[0],at+'上一版题目来源不一致。');
+   const prev=question(old);
+   item.previous_version=prev
+  }
   if(qtype==='简答题'&&q.original_answer!==undefined){
    need(str(q.original_answer).trim(),at+'原参考答案不能为空。');
    item.original_answer=q.original_answer;
@@ -236,7 +299,7 @@ const libraryStore=(()=>{
   return q=>{
    let stem=text(q.content).replace(/[。?]$/,'').trim(),key=text(q.correct_answer),options=[],rule='';
    if(q.qtype==='填空题'){
-    rule=['前两空顺序不限','分组不限序','顺序不限'].find(x=>q.description.includes(x))||'';
+    rule=blankRuleKey(q)||'';
     stem=stem.replace(/[_＿]{2,}|\([_＿]*\)/g,'____').replace(/ *____ */g,'____');
     key=splitAnswers(q.correct_answer).map(a=>synonyms(a).map(text).sort());
     if(rule==='顺序不限'){
@@ -262,7 +325,8 @@ const libraryStore=(()=>{
  }
  // Compare the material that affects grading. A sequence number alone is never identity.
  function matchKey(q){
-  const rule=q.qtype==='填空题'?['前两空顺序不限','分组不限序','顺序不限'].find(x=>q.description.includes(x)):'';
+  if(q.previous_version)return matchKey(q.previous_version);
+  const rule=blankRuleKey(q);
   // A revised short answer can explicitly retain the first edition's identity.
   // Bank updates, backups and progress codes must use the same identity.
   const revised=q.qtype==='简答题'&&q.original_answer!==undefined;
@@ -408,6 +472,27 @@ const libraryStore=(()=>{
   const known=new Map([...pairs].map(([old,num])=>[num,old]));
   const used=new Set(to.items.map(q=>q.number));
   const next=to.items.map(({id:num,subject_id,...q})=>({id:known.get(num)||s.next++,subject_id:id,...q}));
+  // Preserve answers and draft layouts in old sessions if the input type
+  // changed. The active id still owns the learner's stats, notes and stars.
+  const oldById=new Map(from.items.map(q=>[q.id,q])),archived=new Map();
+  for(const q of next){
+   const old=oldById.get(q.id);
+   if(old&&(q.qtype!==old.qtype||q.blank_count!==old.blank_count||q.content!==old.content||
+    JSON.stringify(q.options)!==JSON.stringify(old.options)))archived.set(q.id,old)
+  }
+  const snapshots=new Map(),newById=new Map(next.map(q=>[q.id,q]));
+  if(archived.size)for(const session of s.sessions)for(const row of session.data){
+   if(!archived.has(row.qid))continue;
+   if(!row.done&&!row.userAns&&!row.draft.some(Boolean)&&!row.checks?.some(Boolean)){
+    const updated=newById.get(row.qid);
+    row.draft=['填空题','简答题','分析题'].includes(updated.qtype)?Array(updated.blank_count||1).fill(''):[];
+    delete row.order;delete row.checks;delete row.revealedCount;
+    continue
+   }
+   if(!snapshots.has(row.qid))snapshots.set(row.qid,{...archived.get(row.qid),id:s.next++,subject_id:0});
+   row.qid=snapshots.get(row.qid).id
+  }
+  s.questions.push(...snapshots.values());
   // Never discard old-only questions or change the ids referenced by practice sessions.
   let spare=1;
   for(const q of from.items)if(!pairs.has(q.id)){
@@ -429,10 +514,7 @@ const libraryStore=(()=>{
    const id=media&&courseId(media.index.id);
    const write=(s,store)=>{
     const value=fn(s);
-    if(media){
-     store.put(media.index,'index:'+id);
-     store.put(media.blob,'media:'+id)
-    }
+    if(media)storeCourse(s,store,media);
     return value
    };
    return updating?protectedChange('更新题库',write,media?['index:'+id,'media:'+id]:[]):transact(true,write)
@@ -733,7 +815,7 @@ const libraryStore=(()=>{
   const retained=new Set(s.sessions.flatMap(x=>x.data.map(r=>r.qid)));
   s.questions=s.questions.filter(q=>q.subject_id||retained.has(q.id))
  }
- function route(s,path,method,data){
+ function route(s,path,method,data,books=[]){
   const [url,search]=path.split('?'),[kind,key,act]=url.split('/'),id=+key;
   const find=(items,k=id)=>{const x=items.find(r=>r.id===k);need(x,'内容已变更，请返回首页重试。');return x};
   if(method==='GET'&&kind==='learning'){
@@ -744,6 +826,13 @@ const libraryStore=(()=>{
   }
   if(method==='GET'&&kind==='sessions'&&!key){
    const subjects=new Map(s.questions.map(q=>[q.id,q.subject_id]));
+   // Include a session with old answer layouts in the current bank's resume list.
+   const revised=new Map();
+   for(const q of s.questions)if(q.subject_id&&q.previous_version){
+    const k=matchKey(q);
+    revised.set(k,revised.has(k)&&revised.get(k)!==q.subject_id?0:q.subject_id)
+   }
+   if(revised.size)for(const q of s.questions)if(!q.subject_id)subjects.set(q.id,revised.get(matchKey(q))||0);
    return s.sessions.map(({data,...info})=>({...info,bankIds:[...new Set(data.map(row=>subjects.get(row.qid)))]}))
   }
   const questions=new Map(s.questions.map(q=>[q.id,q]));
@@ -752,11 +841,14 @@ const libraryStore=(()=>{
   const stats=q=>history.get(q.id)||{status:'new',correct:false,streak:0,wrong_count:0,attempts:0,at:0,last:0};
   if(method==='GET'){
    switch(kind){
-    case 'groups':return s.groups.map(g=>({...g,subjects:s.banks.filter(b=>b.group_id===g.id).map(b=>({...b,question_count:active.filter(q=>q.subject_id===b.id).length}))}));
+    case 'groups':return s.groups.map(g=>({...g,subjects:s.banks.filter(b=>b.group_id===g.id).map(b=>{
+     const items=active.filter(q=>q.subject_id===b.id);
+     return {...b,question_count:items.length,courses:bankCourses(items,books)}
+    })}));
     case 'overview':{
      const group=practiceGroups();
      return active.map(q=>({id:q.id,practiceGroup:group(q),bank:q.subject_id,number:q.number,type:q.qtype,scope:q.scope,tags:q.tags,
-     score:q.score,blank_count:q.blank_count,topic:q.lesson?.title||'',...stats(q)}))
+     score:q.score,blank_count:q.blank_count,paper:q.paper,description:q.description,topic:q.lesson?.title||'',...stats(q)}))
     }
     case 'sessions':{
      const x=find(s.sessions);
@@ -838,20 +930,30 @@ const libraryStore=(()=>{
   throw Error('操作未完成，请刷新后重试。')
  }
  return {
-  readCourse,removeCourse,exportProgress,mergeProgress,mastery,undo,undoInfo,
+  readCourse,removeCourse,exportProgress,mergeProgress,mastery,undo,undoInfo,installCourse,
   api:(path,method='GET',data)=>{
    if(method==='DELETE'&&/^subjects\/(?:batch|\d+)$/.test(path)){
     const ids=path==='subjects/batch'?list(data.ids):[+path.split('/')[1]];
-    return protectedChange('删除题库',(s,store,loadProfile,local)=>{
+    const courses=[...new Set(list(data?.courses??[]).map(courseId))];
+    const keys=courses.flatMap(courseKeys);
+    return protectedChange(courses.length?'删除题库和教材':'删除题库',(s,store,loadProfile,local)=>{
+     // Check again at commit time in case another tab has linked another bank.
+     for(const course of courses){
+      const links=s.questions.filter(q=>q.subject_id&&q.lesson?.course===course);
+      need(links.length&&links.every(q=>ids.includes(q.subject_id)),'关联题库已变化，请刷新后重新确认。')
+     }
      for(const id of ids)route(s,'subjects/'+num(id),'DELETE');
+     keys.forEach(key=>store.delete(key));
      const remaining=Object.fromEntries(s.questions.filter(q=>q.subject_id).map(q=>[q.id,q.id]));
      loadProfile(local,'replace',remaining);
      return true
-    })
+    },keys)
    }
-   return transact(method!=='GET',s=>route(s,path,method,data))
+   return transact(method!=='GET',(s,store,extra,books)=>route(s,path,method,data,books),[],path==='groups')
   },
-  summary:()=>transact(false,s=>['groups','overview','sessions','learning'].map(path=>route(s,path,'GET'))),
+  summary:()=>transact(false,(s,store,extra,books)=>[
+   ...['groups','overview','sessions','learning'].map(path=>route(s,path,'GET',undefined,books)),books
+  ],[],true),
   backup:()=>transact(false,state=>({format:'tk.backup',version:1,created:new Date().toISOString(),state,profile:window.tkProfile?.export()})),
   restore,validateBackup,install,mergeBackup
  }

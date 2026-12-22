@@ -1,0 +1,39 @@
+/* Course links follow the same type scale and theme colors as the bank manager. */
+.bookEntry{
+ display:flex;align-items:center;gap:14px;width:100%;margin:0 0 16px;
+ padding:16px 22px;text-align:left;color:var(--link);border:1px solid var(--line);
+ border-radius:15px;background:var(--surface)
+}
+.bookEntry:hover{border-color:var(--link)}
+.bookEntry span{flex:1;min-width:0}
+.bookEntry strong{display:block;font-size:17px}
+.bookEntry small,.bookDelete small{display:block;margin-top:2px;line-height:1.55}
+.onboard+.bookEntry{margin:18px 0 0}
+.bookShelf,.bookShared,.bookDelete{overflow-wrap:anywhere}
+.bookShelf [role=status]{color:var(--good);font-weight:600}
+.bookShelf ul{margin:4px 0 8px;padding-left:20px}
+.bookShelf .bookImport{display:flex;align-items:center;gap:14px;color:var(--sub);font-size:14px}
+.bookImport span{flex:1}
+.bookImport .btn,.bookRow .btn{min-height:40px}
+.bookRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 15px;padding:18px 0 0;margin-top:18px;border-top:1px solid var(--edge)}
+.bookRow h3{font-size:16px}
+.bookRow .actions{grid-area:1 / 2;justify-content:flex-end;gap:16px}
+.bookRow .bookLinks{grid-column:1 / -1;font-size:14px;color:var(--sub)}
+.bookRow ul{margin-bottom:0}
+.bookShelf .bookEmpty{color:var(--sub);padding:16px 0 0}
+.bookHint{display:block;margin-top:16px;padding-top:14px;border-top:1px solid var(--edge)}
+.bookShared{color:var(--good);font-size:14px}
+.bookDelete{display:flex;align-items:flex-start;gap:8px;cursor:pointer;background:var(--soft);border-radius:12px;padding:12px}
+.bankBook.btn{white-space:normal;text-align:left;overflow-wrap:anywhere;line-height:1.5;justify-content:flex-start;max-width:100%;padding-left:0}
+.sourcePreview .btn[data-do="uploadBook"]{margin:auto}
+@media(max-width:600px){
+ .bookEntry{padding:12px 14px;gap:10px;margin-bottom:12px}
+ .bookEntry strong{font-size:16px}
+ .bookImport{flex-direction:column;align-items:stretch}
+ .bookImport .btn{width:100%}
+ .bookRow{display:block;padding-top:14px;margin-top:14px}
+ .bookRow .actions{margin-top:9px;justify-content:flex-start}
+ .bookRow .bookLinks{margin-top:5px}
+ .bookRow .btn{min-height:42px}
+ .bookShelf .foot{flex-wrap:wrap}
+}

@@ -72,14 +72,77 @@ async function rename(path,name,heading){
  const value=await ask(heading,'请输入新名称。','保存',name);
  if(!value)return;await api(path+'/rename','PUT',{name:value});await refresh();screen==='history'?historyPage():manager()
 }
+function bookEntry(){
+ const detail=courseBooks.length?'本机已存 '+courseBooks.length+' 套教材与课件，可阅读或查看关联题库。':'可先导入教材，也可先导入题库。配套资料会自动关联。';
+ return '<button type="button" data-do="books" class="bookEntry">'+ic('BookOpen',23)+
+  '<span><strong>教材管理</strong><small>'+detail+'</small></span>'+ic('ChevronRight',19)+'</button>'
+}
+function bankBookLinks(bank){
+ return bank.courses.map(c=>button(c.available?'read:'+c.id:'bankBooks:'+bank.id,
+  esc(c.available?c.title:'待导入教材 · '+c.id),'BookOpen','link small bankBook')).join('')
+}
+function linkedBanks(course){
+ return banks.filter(b=>b.courses.some(c=>c.id===course))
+}
+function bookManager(filter=null,message=''){
+ const missing=new Map(banks.flatMap(b=>b.courses.filter(c=>!c.available).map(c=>[c.id,c])));
+ const all=courseBooks.concat([...missing.values()]);
+ const subset=filter?all.filter(c=>filter.includes(c.id)):all;
+ let hint='选择配套学习包 ZIP，只保存教材和课件原页。题库、答题记录和笔记保持不变。';
+ if(filter?.length===0&&selection.length)hint='所选题库没有课程标识，无法自动匹配教材。你可以在「教材管理」中单独导入和阅读原页。';
+ else if(filter?.length&&subset.some(c=>!c.available))hint='所选题库缺少配套原页。选择对应的学习包 ZIP 即可补齐，保留题库和进度。';
+ else if(filter?.length>1)hint='所选题库关联了多套教材，请选择要阅读的课程。';
+ const rows=subset.map(c=>{
+  const links=linkedBanks(c.id);
+  const state=c.available?c.volumes+' 份资料，'+c.pages+' 页 · '+c.id:'待导入 · '+c.id;
+  const tools=c.available?button('read:'+c.id,'阅读','BookOpen','outline small')+
+   button('deleteBook:'+c.id,'删除教材','Trash2','link small muted'):'';
+  return '<section class="bookRow"><div><h3>'+esc(c.available?c.title:'尚未导入配套教材')+'</h3><small>'+esc(state)+'</small></div>'+
+   '<div class="bookLinks">'+(links.length?'<strong>关联题库</strong><ul>'+links.map(b=>'<li>'+esc(b.name)+'</li>').join('')+'</ul>':'暂未关联题库。导入对应的题库后会自动关联。')+'</div>'+
+   (tools?'<div class="actions">'+tools+'</div>':'')+'</section>'
+ }).join('');
+ modal('教材管理','<div class="bookShelf">'+(message?'<p role="status">'+esc(message)+'</p>':'')+
+  '<div class="bookImport"><span>'+hint+'</span>'+button('uploadBook','仅导入教材','Folder','primary small')+'</div>'+
+  (rows||(!all.length?'<p class="bookEmpty">本机暂无教材。教材可以单独阅读，也可以和配套题库一起使用。</p>':''))+
+  (subset.length<all.length?button('books','查看全部教材','LibraryBig','link small'):'')+
+  '<small class="bookHint">题库与教材按课程标识自动关联。备份保存阅读进度、书签和标注，原页需用 ZIP 重新导入。</small></div>','wide')
+}
+async function bookChanged(id,message){
+ const inManager=pop.open&&!!$('.bookShelf',pop);
+ await refresh();
+ if(screen==='manage')manager();
+ else if(screen==='home'&&!banks.length)welcome();
+ courseReader.refreshPreviews(id);
+ if(inManager)bookManager(null,message);
+ else tell(message)
+}
+async function deleteBook(id){
+ const item=courseBooks.find(c=>c.id===id);
+ if(!item)return tell('教材已变更，请刷新页面。');
+ const names=linkedBanks(id);
+ const effects=names.length?'关联的 '+names.length+' 个题库将无法打开这些原页。':'';
+ modal('删除教材','<div class="bookShelf"><p>将从本机移除「'+esc(item.title)+'」这套资料，共 '+item.volumes+' 份、'+item.pages+' 页。'+effects+'</p>'+
+  (names.length?'<ul>'+names.map(b=>'<li>'+esc(b.name)+'</li>').join('')+'</ul>':'')+
+  '<p>保留所有题库、练习进度、笔记和书签。可在设置中撤销最近一次删除，也可重新导入原页。</p>'+
+  '<div class="foot">'+button('books','取消',null,'outline')+button('confirmBook','确认删除',null,'danger')+'</div></div>');
+ const confirm=$('[data-do="confirmBook"]',pop);
+ confirm.onclick=async()=>{
+  confirm.disabled=true;
+  try{
+   await libraryStore.removeCourse(id,names.map(b=>b.id));
+   await bookChanged(id,'已删除教材，保留题库和进度。')
+  }catch(e){confirm.disabled=false;confirm.closest('.foot').before(e.message)}
+ }
+}
 function manager(){
  screen='manage';header();
  main.innerHTML=titleBlock('题库管理',button('newGroup','新建分组','FolderPlus','outline small')+button('upload','选择文件','Folder','primary small'))+
+ bookEntry()+
  `<div class="upload" id="drop"><div>${ic('Files',26)}<div><strong>导入题库、学习包或备份</strong><small>支持 JSON 和配套学习包 ZIP，无需解压。更新时可保留进度。</small>${pickerHint()}</div></div><div class="fileActions">${button('pasteBank','粘贴 JSON','ClipboardList','link small')}${banks.length?button('merge','合并进度','History','link small'):''}${button('settings','备份与恢复','Download','link small')}</div></div>
  ${conversionHelp()}
  <div class="section-head"><div class="flex"><input type="checkbox" id="allBanks" aria-label="选择全部题库"> 全选　${banks.length} 个题库</div><div class="actions">${button('moveMany','移动','FolderInput','small link')}${button('delMany','删除','Trash2','small link muted')}</div></div>`+
  groups.map(g=>`<section class="card group"><div class="section-head"><h2>${ic('Folder')}${esc(g.name)}</h2><div class="actions">${g.id===1?'':tool('renameG:'+g.id,'重命名分组','Pencil')+tool('delGroup:'+g.id,'删除分组','Trash2')}</div></div>
- ${g.subjects.length?g.subjects.map(b=>`<div class="record"><input type="checkbox" aria-label="选择${esc(b.name)}" class="bankid" value="${b.id}"><div class="recinfo"><strong>${esc(b.name)}</strong><small>${b.question_count} 道题</small></div><div class="actions">${button('chooseBank:'+b.id,'去练习','Play','link small')}${tool('renameB:'+b.id,'重命名题库','Pencil')}${tool('moveOne:'+b.id,'移动到分组','FolderInput')}${tool('delBank:'+b.id,'删除题库','Trash2')}</div></div>`).join(''):'<p class="muted">此分组暂无题库</p>'}</section>`).join('');
+ ${g.subjects.length?g.subjects.map(b=>`<div class="record"><input type="checkbox" aria-label="选择${esc(b.name)}" class="bankid" value="${b.id}"><div class="recinfo"><strong>${esc(b.name)}</strong><small>${b.question_count} 道题</small>${bankBookLinks(b)}</div><div class="actions">${button('chooseBank:'+b.id,'去练习','Play','link small')}${tool('renameB:'+b.id,'重命名题库','Pencil')}${tool('moveOne:'+b.id,'移动到分组','FolderInput')}${tool('delBank:'+b.id,'删除题库','Trash2')}</div></div>`).join(''):'<p class="muted">此分组暂无题库</p>'}</section>`).join('');
  $('#allBanks').onchange=e=>$$('.bankid').forEach(x=>x.checked=e.target.checked);
  const box=$('#drop');
  box.ondragover=e=>{e.preventDefault();box.classList.add('drag')};box.ondragleave=()=>box.classList.remove('drag');
@@ -93,10 +156,23 @@ function moveBank(ids){
 }
 async function deleteBank(ids){
  if(!ids.length)return tell('请先选择题库');
- if(!await ask('删除题库','确认删除 '+ids.length+' 个题库？相关作答记录、笔记、收藏及涉及这些题的模拟卷将移除。已有练习答卷仍可查看。可从设置撤销最近一次删除。','确认删除',null,true))return;
- await api('subjects/batch','DELETE',{ids});
- await refresh();setDefaults();manager()
+ const associated=courseBooks.filter(c=>linkedBanks(c.id).some(b=>ids.includes(b.id)));
+ const shared=associated.filter(c=>linkedBanks(c.id).some(b=>!ids.includes(b.id)));
+ const removable=associated.filter(c=>!shared.includes(c));
+ const pending=ask('删除题库','确认删除 '+ids.length+' 个题库？相关作答记录、题目笔记、收藏及涉及这些题的模拟卷将移除。已有练习答卷仍可查看。可从设置撤销最近一次删除。','确认删除',null,true);
+ const titles=items=>items.map(c=>'「'+esc(c.title)+'」').join('、');
+ const foot=$('#confirm .foot');
+ if(shared.length)foot.insertAdjacentHTML('beforebegin','<p class="bookShared">其他题库仍在使用 '+titles(shared)+'，将保留这些教材。</p>');
+ if(removable.length)foot.insertAdjacentHTML('beforebegin','<label class="bookDelete"><input type="checkbox" id="deleteBooks"><span>同时删除关联教材和课件<small>'+titles(removable)+'。不勾选将保留原页，书签和页笔记始终保留。</small></span></label>');
+ const also=$('#deleteBooks');
+ if(!await pending)return;
+ const courses=also?.checked?removable.map(c=>c.id):[];
+ await api('subjects/batch','DELETE',{ids,courses});
+ await refresh();localStorage.setItem('tk.bank',selection.join(','));setDefaults();manager();
+ tell(courses.length?'已删除题库和 '+courses.length+' 套教材，可在设置中撤销':'已删除题库，可在设置中撤销')
 }
+Object.assign(eventMap,{books:()=>bookManager(),bankBooks:id=>bookManager(banks.find(b=>b.id===+id)?.courses.map(c=>c.id)),
+ uploadBook:()=>chooseFile('book'),pickBook:()=>chooseWithInput('book'),deleteBook});
 Object.assign(eventMap,{settings,search,details,copyPrompt,backup:downloadBackup,restore:()=>chooseFile(true),
  pasteBank:()=>pasteJSON(),pasteBackup:()=>pasteJSON(true),
  pickBank:()=>chooseWithInput(),pickBackup:()=>chooseWithInput(true),

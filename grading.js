@@ -3,6 +3,9 @@
 const splitAnswers=s=>s.split(/[|；;\r\n]+/).map(t=>t.trim()).filter(Boolean);
 const synonyms=s=>s.split(/~|\/\//).map(t=>t.trim()).filter(Boolean);
 function canonical(s){
+ // Preserve negative powers through NFKC, and accept the keyboard equivalents.
+ s=s.replace(/10⁻([⁰¹²³⁴⁵⁶⁷⁸⁹]+)/g,(_,n)=>'10^-'+n.normalize('NFKC'))
+    .replace(/10\s*\^\s*[(（]\s*[-−]\s*(\d+)\s*[)）]/g,'10^-$1');
  const fold={'−':'-','–':'-','—':'-','∗':'*','×':'*','∙':'*','·':'*','⁄':'/','ᴅ':'D','ₐ':'a','ₛ':'s','﹣':'-','∆':'Δ'};
  const temporal=/[fh]\s*[(（]\s*t\s*[)）]/.test(s);
  let t=s.replace(/[−–—∗×∙·⁄ᴅₐₛ﹣∆]/g,c=>temporal&&'×∙·'.includes(c)?c:fold[c]).normalize('NFKC')
@@ -86,17 +89,54 @@ function displayChoice(q,key,order){
   return pos<0?c:String.fromCharCode(65+pos)
  }).sort().join('')
 }
+// File indices are one-based. Disjoint sets let the same exercise have
+// interchangeable terms and fixed results without leaking across groups.
+function blankGroups(q,n){
+ if(q.blank_groups!==undefined){
+  const seen=new Set(),valid=Array.isArray(q.blank_groups)&&q.blank_groups.length<=n&&
+   q.blank_groups.every(g=>Array.isArray(g)&&g.length>=2&&g.length<=n&&g.every(i=>
+    Number.isInteger(i)&&i>=1&&i<=n&&!seen.has(i)&&seen.add(i)));
+  if(!valid)throw Error('第 '+q.number+' 题的换序组有误。每组至少两个空，空号从 1 开始，不可重复或超出空数。');
+  return q.blank_groups.map(g=>g.slice().sort((a,b)=>a-b)).sort((a,b)=>a[0]-b[0])
+ }
+ const d=q.description||'',ids=Array.from({length:n},(_,i)=>i+1);
+ const subset=d.match(/([前后])([一二两三四五六七八九十]|\d+)空顺序不限/);
+ if(subset){
+  const m=Number(subset[2])||(' 一二三四五六七八九十'.indexOf(subset[2].replace('两','二')));
+  return m>=2&&m<=n?[subset[1]==='前'?ids.slice(0,m):ids.slice(-m)]:[]
+ }
+ if(d.includes('分组不限序'))return ids.filter(i=>i%2&&i<n).map(i=>[i,i+1]);
+ return d.includes('顺序不限')&&n>1?[ids]:[]
+}
+function blankRuleKey(q){
+ if(q.qtype!=='填空题')return '';
+ // Keep the original keys for older backups and progress codes.
+ const d=q.description||'';
+ if(q.blank_groups===undefined&&!/[前后][一二两三四五六七八九十\d]+空顺序不限/.test(d))
+  return ['分组不限序','顺序不限'].find(t=>d.includes(t));
+ const n=q.blank_count||splitAnswers(q.correct_answer).length,sets=blankGroups(q,n);
+ if(q.blank_groups===undefined&&d.includes('前两空顺序不限'))return '前两空顺序不限';
+ if(!sets.length)return undefined;
+ if(sets[0].length===n)return '顺序不限';
+ return JSON.stringify(sets)
+}
+function blankOrderHint(q){
+ const n=q.blank_count||splitAnswers(q.correct_answer).length,sets=blankGroups(q,n);
+ if(!sets.length)return n>1?'按题干顺序填写':'';
+ if(sets[0].length===n)return '各空顺序不限';
+ if(q.blank_groups===undefined&&q.description?.includes('分组不限序'))return '每两空一组，组内顺序不限';
+ const ranges=sets.map(g=>'第 '+g.join('、')+' 空').join(' 和 ');
+ return ranges+(sets.length>1?'各组内':'')+'顺序不限'+(sets.flat().length<n?'，其余空固定':'')
+}
 function evaluate(q,user){
- const type=q.qtype,description=q.description||'';
+ const type=q.qtype;
  let key=q.correct_answer.trim(),hits=[],display=[],ok=false;
  if(type.includes('填空')){
   const parts=splitAnswers(key),picked=user.split('|||').map(canonical);
   const valid=parts.map(v=>new Set(synonyms(v).map(canonical).filter(Boolean)));
   const targets=parts.map(s=>synonyms(s)[0]||s),ids=parts.map((_,i)=>i);
-  let sets=ids.map(i=>[i]);
-  if(description.includes('前两空顺序不限'))sets=[ids.slice(0,2),...sets.slice(2)];
-  else if(description.includes('分组不限序'))sets=ids.filter(x=>x%2===0).map(x=>ids.slice(x,x+2));
-  else if(description.includes('顺序不限'))sets=[ids];
+  const sets=blankGroups(q,ids.length).map(g=>g.map(i=>i-1)),grouped=new Set(sets.flat());
+  for(const i of ids)if(!grouped.has(i))sets.push([i]);
   hits=picked.map(()=>false);
   display=targets.slice();
   for(const set of sets){

@@ -12,7 +12,7 @@ const courseCrc=(()=>{
   return (sum^-1)>>>0
  }
 })();
-async function unpackCourse(file){
+async function unpackCourse(file,booksOnly=false){
  const MB=1024*1024;
  const check=(ok,msg='学习包不完整或格式不符。请重新选择配套学习包 ZIP，无需解压。')=>{if(!ok)throw Error(msg)};
  const key=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(s);
@@ -38,8 +38,10 @@ async function unpackCourse(file){
   check(footer&&(await file.slice(0,2).text())==='PK');
   const pos=footer.slice(1).map(Number),manifest=await json(pos,3*MB,file.size-42);
   check(manifest?.format==='tk.course'&&manifest.version===1&&Array.isArray(manifest.bank));
-  const data=await json(manifest.bank,64*MB,pos[0]),index=manifest.library;
-  check(data?.format==='tk.bank'&&Array.isArray(data.questions)&&key(index?.id)&&Array.isArray(index.volumes)&&integer(index.volumes.length,1,50));
+  const [bankStart,bankSize]=manifest.bank;
+  check(integer(bankStart,30,pos[0])&&integer(bankSize,1,64*MB)&&bankStart+bankSize<=pos[0]);
+  const data=booksOnly?null:await json(manifest.bank,64*MB,pos[0]),index=manifest.library;
+  check((booksOnly||data?.format==='tk.bank'&&Array.isArray(data.questions))&&key(index?.id)&&Array.isArray(index.volumes)&&integer(index.volumes.length,1,50));
   const map=new Map(),parts=[],entries=[];
   let end=manifest.bank[0]+manifest.bank[1];
   for(const v of index.volumes){
@@ -53,7 +55,7 @@ async function unpackCourse(file){
     end=a+n;entries.push(entry)
    }
   }
-  for(const q of data.questions){
+  for(const q of data?.questions||[]){
    if(q?.lesson?.refs){
     check(q.lesson.course===index.id&&Array.isArray(q.lesson.refs));
     for(const r of q.lesson.refs){
@@ -64,7 +66,9 @@ async function unpackCourse(file){
   }
   // Decouple the stored bytes from a temporary file on the phone. Read bounded
   // chunks and verify every page before any change to the user's database.
-  let start=0;
+  // Skip the ZIP's embedded question data, even when keeping pages from an older package.
+  const base=entries[0][0];
+  let start=base;
   for(let i=0;i<entries.length;){
    active();
    let j=i,stop=entries[i][0]+entries[i][1];
@@ -81,6 +85,7 @@ async function unpackCourse(file){
    $('span',status).textContent='已校验 '+i+' / '+entries.length+' 页'
   }
   active();
+  for(const entry of entries)entry[0]-=base;
   return {data,media:{index,blob:new Blob(parts)}}
  }finally{status.remove()}
 }
@@ -107,7 +112,7 @@ const courseReader=(()=>{
  const revoke=el=>{
   if(el?.dataset.url){URL.revokeObjectURL(el.dataset.url);delete el.dataset.url}
  };
- const missing='本机还没有配套原页。请在「题库管理」选择对应的学习包 ZIP，题库和进度可以保留。';
+ const missing='本机还没有配套原页。在「教材管理」点「仅导入教材」，选择配套学习包 ZIP 即可。题库和进度会保留。';
  // Only the footer opens the reader. Each source keeps its own page selection.
  document.addEventListener('click',e=>{
   const btn=e.target.closest('.pageJump[data-preview-page]');
@@ -158,7 +163,8 @@ const courseReader=(()=>{
    target.dataset.url=url;url=null
   }catch(err){
    if(active()){
-    revoke(target);target.textContent=err?.message===missing?missing:'原页读取失败，请重试或重新导入学习包。'
+    revoke(target);target.textContent=err?.message===missing?missing:'原页读取失败，请重试或重新导入学习包。';
+    target.insertAdjacentHTML('beforeend',button('uploadBook','仅导入教材','BookOpen','link small'))
    }
   }finally{
    if(url)URL.revokeObjectURL(url);
@@ -188,22 +194,20 @@ const courseReader=(()=>{
   const el=document.createElement('button');el.type='button';el.className='btn '+cls;el.textContent=text;el.onclick=fn;return el
  };
  async function shelf(id,vid,page){
-  const ids=await libraryStore.readCourse();
-  if(id&&!ids.includes(id)||!ids.length){
-   dialog.innerHTML='<div class="noBook"><h2>教材与课件</h2><p>'+missing+'</p><p>普通 JSON 仍可查看题目、参考答案和知识点讲解。完整备份不含教材、课件原页。</p></div>';
-   const box=$('.noBook',dialog);
-   box.append(inline('返回',()=>dialog.close()));
-   if(screen!=='quiz')box.append(inline('选择学习包',()=>{dialog.close();chooseFile()},'primary'));
-   open();return
+  if(!id){
+   const selected=banks.filter(b=>selection.includes(b.id));
+   const ids=uniq(selected.flatMap(b=>b.courses.map(c=>c.id)));
+   if(ids.length!==1)return bookManager(ids);
+   id=ids[0]
   }
-  const last=localStorage.getItem('tk.lastCourse');
-  id=id||(ids.includes(last)?last:ids[0]);
-  const index=await get(id),source=await libraryStore.readCourse(id,true);
-  if(!source||!index)throw Error(missing);
+  const index=await get(id);
+  if(!index)return bookManager([id]);
+  const source=await libraryStore.readCourse(id,true);
+  if(!source)throw Error(missing);
   const selected=volume(index,vid||localStorage.getItem('tk.lastVolume.'+id))||index.volumes[0];
   if(vid&&(vid!==selected.id||!selected.pages[Number(page)+selected.offset-1]))throw Error('找不到对应原页，请检查学习包版本。');
   current=index;blob=source;
-  dialog.innerHTML='<div class="readHead"><button type="button" class="btn backRead">'+ic('ArrowLeft',18)+'返回</button><select aria-label="切换教材与课件" id="readVolume"></select><button type="button" class="btn readMore" aria-label="管理本机书籍">'+ic('Settings',17)+'</button></div>'+
+  dialog.innerHTML='<div class="readHead"><button type="button" class="btn backRead">'+ic('ArrowLeft',18)+'返回</button><select aria-label="切换教材与课件" id="readVolume"></select><button type="button" class="btn readMore" aria-label="教材管理">'+ic('Settings',17)+'</button></div>'+
    '<div class="readNav"><select id="readToc" aria-label="目录"></select><div class="zoomTools"><button type="button" aria-label="缩小">−</button><button type="button" aria-label="恢复适合宽度">100%</button><button type="button" aria-label="放大">＋</button></div></div>'+
    '<div class="readFrame" tabindex="0" aria-label="阅读原页"><div class="bookLeaf"><img draggable="false" alt=""><div class="markLayer"></div></div><p role="alert" hidden>本页读取失败，请重新导入学习包。</p></div>'+
    '<div class="readFoot"><button type="button" class="btn prevRead">'+ic('ChevronLeft',16)+'上一页</button><form id="pageForm"><input id="readNumber" aria-label="跳至页码" type="text" inputmode="numeric" maxlength="6" autocomplete="off"><span id="readTotal"></span><button type="submit" class="btn">跳转</button></form><button type="button" class="btn nextRead">下一页'+ic('ChevronRight',16)+'</button></div>';
@@ -216,7 +220,7 @@ const courseReader=(()=>{
   const select=$('#readVolume');
   for(const item of current.volumes)select.add(new Option(item.title,item.id));
   $('.backRead',dialog).onclick=()=>dialog.close();
-  $('.readMore',dialog).onclick=manage;
+  $('.readMore',dialog).onclick=()=>{dialog.close();bookManager()};
   select.onchange=()=>switchTo(volume(current,select.value));
   $('#readToc').onchange=e=>show(Number(e.target.value));
   $('.prevRead',dialog).onclick=()=>show(n-1);
@@ -364,23 +368,9 @@ const courseReader=(()=>{
    host.append(inline(label,()=>{host.remove();switchTo(book);show(+no)},'pageAnnotation'))
   }
  }
- async function manage(){
-  const books=await Promise.all((await libraryStore.readCourse()).map(get));
-  const host=document.createElement('div');host.className='noBook';
-  host.innerHTML='<h2>本机书架</h2><p>书页保存在这个浏览器中。完整备份包含书签、划线和笔记。换设备后请重新导入学习包以查看原页。</p>';
-  const back=inline('返回阅读',()=>host.remove(),'primary');host.append(back);
-  for(const item of books){
-   const row=document.createElement('div');row.className='storedBook';
-   const label=document.createElement('strong');label.textContent=item.volumes[0].title+' 等 '+item.volumes.length+' 份资料';
-   const remove=inline('移除原页',()=>{
-    row.replaceChildren('仅移除本机的书籍与课件原页，保留题目和记录。',inline('确认移除',async()=>{
-     try{await libraryStore.removeCourse(item.id);dialog.close();tell('已移除原页，保留题库和进度')}catch{remove.textContent='移除失败'}
-    },'danger'),inline('取消',()=>host.remove()))
-   },'link muted');
-   row.append(label,inline('阅读',()=>shelf(item.id)),remove);host.append(row)
-  }
-  dialog.append(host);back.focus()
+ function refreshPreviews(id){
+  for(const el of $$('details.original[open]'))if(el.dataset.course===id)preview(el)
  }
- return {shelf}
+ return {shelf,refreshPreviews}
 })();
 Object.assign(eventMap,{shelf:()=>courseReader.shelf(),read:courseReader.shelf});

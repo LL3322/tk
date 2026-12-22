@@ -15,7 +15,7 @@ const meta=q=>[q.scope, q.description?.split(' · ')[0] || '第 '+q.number+' 题
 const titleOf=id=>banks.find(b=>b.id===id)?.name||'历史练习';
 const eventMap=Object.create(null);
 let learning={results:[],sessions:[]};
-let banks=[],groups=[],total=[],sessions=[],screen='',tId,loaded=new Map();
+let banks=[],groups=[],total=[],sessions=[],courseBooks=[],screen='',tId,loaded=new Map();
 let selection=[],scopes=[],kinds=[],limit=10,mode='随机',scopeMode='全部',range=[1,100],order='new';
 function tell(msg){const t=$('#toast');t.textContent=msg;t.classList.add('shown');clearTimeout(tId);tId=setTimeout(()=>t.classList.remove('shown'),3200)}
 async function fetchItems(items){
@@ -46,7 +46,7 @@ function header(){
  <div class="helpers">${screen==='quiz'||screen==='exam'||!banks.length?'':tool('search','搜索题目 (Ctrl K)','Search')}${tool('theme','切换深浅模式',document.documentElement.dataset.theme==='dark'?'Sun':'Moon')}${tool('settings','设置','Settings')}</div></div>`;
 }
 async function refresh(){
- [groups,total,sessions,learning={results:[],sessions:[]}]=await libraryStore.summary();
+ [groups,total,sessions,learning={results:[],sessions:[]},courseBooks=[]]=await libraryStore.summary();
  banks=groups.flatMap(g=>g.subjects);loaded.clear();
  const saved=(localStorage.getItem('tk.bank')||'').split(',').map(Number);
  selection=uniq(selection.length?selection:saved).filter(id=>banks.some(b=>b.id===id));
@@ -83,34 +83,99 @@ const years=()=>uniq(bankItems().map(q=>q.scope));
 const scopeLabel = v => (v||'未分范围').replace(/^(\d{4})(春|秋|外发)?$/,(all,y,t)=>y+' 年'+(t==='外发'?'外发卷':t?t+'季':''));
 const qTypeLabel = v=>v.replace('项选择题','选题').replace(/题$/,'');
 const typeList=(items)=>uniq(items.map(x=>x.type)).sort((a,b)=>['单选题','多选题','判断题','填空题','简答题','分析题'].indexOf(a)-['单选题','多选题','判断题','填空题','简答题','分析题'].indexOf(b));
+function bookSummary(bank){
+ const list=bank?.courses||[],ok=list.filter(x=>x.available);
+ if(!list.length)return '未指定配套教材';
+ if(!ok.length)return '待导入配套教材';
+ const title=ok.length===1?ok[0].title:ok.length+' 套教材';
+ return '已关联 '+title+(list.length>ok.length?'，另有 '+(list.length-ok.length)+' 套待导入':'')
+}
+function numberRun(nums){
+ const out=[];
+ for(let i=0;i<nums.length;i++){
+  const lo=nums[i];
+  while(nums[i+1]===nums[i]+1)i++;
+  out.push(lo===nums[i]?String(lo):lo+'–'+nums[i])
+ }
+ return out.join('、')
+}
+// Compute missing numbers from the actual imported set. Never infer the
+// last question of a paper from the last available photograph.
+function paperChecks(items){
+ const groups=new Map();
+ for(const item of items){
+  if(!item.paper&&!/^[12]\d{3}/.test(item.scope))continue;
+  const key=JSON.stringify([item.bank,item.scope]);
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(item)
+ }
+ return [...groups.values()].map(rows=>{
+  const {scope,bank}=rows[0],ps=rows.map(q=>q.paper).filter(Boolean).sort((a,b)=>a.number-b.number);
+  const totals=uniq(ps.map(p=>p.total)),seen=new Set(ps.map(p=>p.number));
+  if(!ps.length){
+   const ids=rows.map(q=>Number(/^第\s*(\d+)\s*题/.exec(q.description||'')?.[1]));
+   const limit=Math.max(...ids);
+   const gaps=[];
+   if(limit<=10000&&ids.every(Number.isInteger)&&new Set(ids).size===ids.length){
+    const set=new Set(ids);
+    for(let i=1;i<=limit;i++)if(!set.has(i))gaps.push(i)
+   }
+   return {scope,bank,unknown:true,text:'已收 '+rows.length+' 题，未标总题数',detail:gaps.length?'按题号未见第 '+numberRun(gaps)+' 题，可能有跳号。':'没有原卷总题数，暂无法确认是否齐全。'}
+  }
+  if(totals.length!==1||ps.length!==rows.length||seen.size!==ps.length)
+   return {scope,bank,unknown:true,text:'原卷编号待核',detail:'总题数不一致、存在重复编号或有题目缺少原卷信息。'};
+  const max=totals[0],missing=[],notes=[];
+  for(let i=1;i<=max;i++)if(!seen.has(i))missing.push(i);
+  const partial=ps.filter(p=>p.status==='partial'),sub=ps.filter(p=>p.status==='substitute');
+  if(missing.length)notes.push('缺第 '+numberRun(missing)+' 题');
+  if(sub.length)notes.push('第 '+numberRun(sub.map(p=>p.number))+' 题代练');
+  if(partial.length)notes.push('第 '+numberRun(partial.map(p=>p.number))+' 题待核');
+  return {scope,bank,full:!notes.length,max,count:seen.size,missing,partial,sub,
+   text:'收录 '+seen.size+'/'+max+'　'+(notes.join('，')||'齐全'),
+   detail:ps.filter(p=>p.note).map(p=>'第 '+p.number+' 题　'+p.note).join('\n')}
+ })
+}
+function showCoverage(){
+ const checks=paperChecks(bankItems());
+ const known=checks.filter(x=>!x.unknown);
+ const sum=f=>known.reduce((n,x)=>n+f(x),0);
+ const info=known.length?'已核对 '+known.length+' 套，收录 '+sum(x=>x.count)+' / '+sum(x=>x.max)+' 个题号，缺 '+sum(x=>x.missing.length)+' 个。收录数含代练和待核题。':'当前试卷没有标明原卷题数。';
+ modal('试卷完整度',`<p class="muted">${info}</p>${checks.map(x=>`<div class="coverageRow"><b>${esc(scopeLabel(x.scope))}</b>${selection.length>1?'<small>'+esc(titleOf(x.bank))+'</small>':''}
+  <span class="coverage ${x.full?'full':x.unknown?'unknown':'warn'}">${esc(x.text)}</span>${x.detail?'<small>'+esc(x.detail)+'</small>':''}</div>`).join('')}<div class="foot">${button('close','关闭',null,'primary')}</div>`)
+}
+eventMap.coverage=showCoverage;
 function home(){
  screen='home';header();
  if(!banks.length)return welcome();
  const arr=bankItems(),done=arr.filter(x=>x.status!=='new').length,ok=arr.filter(x=>x.correct??x.status==='right').length, ys=years();
  const name=selection.length===1?titleOf(selection[0]):selection.length+' 个题库';
- const papers=ys.length>0&&ys.every(y=>/^[12]\d{3}/.test(y));
+ const checks=paperChecks(arr),papers=ys.length>0&&ys.every(y=>/^[12]\d{3}/.test(y));
  const unfinished=sessions.find(s=>!s.is_complete&&s.bankIds?.length&&s.bankIds.every(id=>selection.includes(id)));
  const displayName=shortTitle(name).replace(/\s*[（(]\d+\s*题[）)]\s*$/,'').trim()||name;
  main.innerHTML=`<section class="banner">
  <div class="billboard"><div class="bankTools">${button('banks','切换题库 '+ic('ChevronDown',15),'LibraryBig','switch')}${button('shelf','教材与课件','BookOpen','switch')}</div>
  <h1 title="${esc(name)}">${esc(displayName)}</h1>
- <p>${papers?ys.length+' 套试卷　':'共 '+ys.length+' 个范围　'}${arr.length} 道题</p>
+ <p>${checks.length?checks.length+' 套试卷　':''}${papers?'':'共 '+ys.length+' 个范围　'}${arr.length} 道题</p>
  <div class="master">${pctbar(done,arr.length)}<span>已练 <b>${done}</b> / ${arr.length}</span><span>${done?'答对 '+ok+' 题':'尚未开始'}</span>${readiness()}</div></div>
  <img class="machine" alt="" src="./scope.svg"></section>
  ${unfinished?`<div class="resume">${ic('History')}<div><strong>继续上次练习</strong>　${esc(unfinished.name.startsWith(name+' · ')?unfinished.name.slice(name.length+3):unfinished.name)}　 第 ${unfinished.current_index+1} / ${unfinished.total_count} 题</div>${button('resume:'+unfinished.id,'继续','Play','small primary')}</div>`:''}
  ${studyHub.today(arr)}
  <div class="columns"><section class="card papers"><div class="section-head"><h2>${papers?'历年试卷':'按范围练习'}</h2>${button('sort',order==='new'?'从新到旧':'从旧到新','ArrowUpDown','link muted small byOrder')}${button('toConfig','自选练习','SlidersHorizontal','link small jumpConfig')}</div>
+ ${checks.length?'<div class="coverageHead">'+button('coverage','试卷完整度'+ic('ChevronRight',16),'FileText','link small')+'<small>'+checks.filter(x=>x.full).length+' 套齐全'+(checks.some(x=>x.unknown)?'　'+checks.filter(x=>x.unknown).length+' 套未核定':'')+'</small></div>':''}
  <div id="years"></div><div class="paperfoot">${button('allSeq','全部顺序练习','ListOrdered','link')}${button('search','题目检索','Search','link muted')}</div></section>
  <section class="card build" id="builder"><div class="section-head"><h2>自选练习</h2>${button('reset','重置','RotateCcw','link muted small')}</div><div id="config"></div></section></div>`;
  renderPapers();renderConfig()
 }
 function renderPapers(){
- let all=bankItems();const ys=years();
- if(order==='new')ys.reverse();
+ const all=bankItems(),ys=years(),checks=paperChecks(all);
+ const isPaper=v=>checks.some(c=>c.scope===v);
+ ys.sort((a,b)=>isPaper(a)!==isPaper(b)?(isPaper(a)?-1:1):isPaper(a)?(order==='new'?-1:1)*a.localeCompare(b,'zh-CN',{numeric:true}):0);
  $('#years').innerHTML=ys.map(v=>{
   const rs=all.filter(x=>x.scope===v),done=rs.filter(x=>x.status!=='new').length;
+  const marks=checks.filter(c=>c.scope===v);
+  const coverage=marks.map(c=>`<span class="coverage ${c.full?'full':c.unknown?'unknown':'warn'}">${marks.length>1?esc(titleOf(c.bank))+'　':''}${esc(c.text)}</span>`).join('');
   return `<button type="button" class="paper" data-do="paper:${years().indexOf(v)}" title="顺序练习本卷全部题目">
-   <i class="pageglyph">${ic('FileText',23)}</i><span class="papername"><b>${esc(scopeLabel(v))}</b><small>${typeList(rs).map(t=>esc(qTypeLabel(t))+' '+rs.filter(x=>x.type===t).length).join('　')}</small></span>
+   <i class="pageglyph">${ic('FileText',23)}</i><span class="papername"><b>${esc(scopeLabel(v))}</b>${coverage}<small>${typeList(rs).map(t=>esc(qTypeLabel(t))+' '+rs.filter(x=>x.type===t).length).join('　')}</small></span>
    <span class="pDone"><small>${done===rs.length?'已完成':done?'已练 '+done:'未开始'}</small>${pctbar(done,rs.length)}</span><strong>${rs.length}<small> 题</small></strong><span class="arrow">${ic('ChevronRight',19)}</span></button>`
  }).join('')
 }
@@ -137,7 +202,7 @@ function refreshStart(){
 }
 function picker(bank){
  const values=bank?selection.slice():scopes.slice();
- const opts=bank?groups.flatMap(g=>g.subjects.map(b=>[b.id,b.name,g.name+'　'+b.question_count+' 题'])):years().map(v=>[v,scopeLabel(v),bankItems().filter(x=>x.scope===v).length+' 题']);
+ const opts=bank?groups.flatMap(g=>g.subjects.map(b=>[b.id,b.name,g.name+'　'+b.question_count+' 题\n'+bookSummary(b)])):years().map(v=>[v,scopeLabel(v),bankItems().filter(x=>x.scope===v).length+' 题']);
  modal(bank?'选择题库':'选择练习范围',`<div class="checklist">${opts.map(([id,label,d],i)=>`<label><input type="checkbox" value="${i}" ${(values.includes(id)||(!bank&&!values.length))?'checked':''}><span>${esc(label)}</span><small>${esc(d)}</small></label>`).join('')}</div><div class="foot">${button('toggleAll','全选 / 清空',null,'link muted')}<span class="grow"></span>${button('acceptScope','确定',null,'primary')}</div>`);
  eventMap.acceptScope=()=>{
   let ids=$$('.checklist :checked',pop).map(x=>opts[Number(x.value)][0]);

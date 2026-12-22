@@ -54,8 +54,9 @@ const bankConversionPrompt = String.raw`请把我附上的试卷或题库（Word
 转换规则
 1. format 固定为 "tk.bank"，version 为数字 1，name 填实际题库名称。questions 是非空数组。每题必填 number、qtype、content、correct_answer。number 从 1 连续编号，整份文件不重复。题干和答案都是非空字符串。
 2. scope 填试卷年份、卷名或章节，description 记录原题号，tags 是知识点字符串，score 是非负数字，explanation 存原解析。name 和 scope 各不超过 256 个字符。没有的可选字段请省略，不填 null。
+试卷题如能核实原卷信息，可附 "paper":{"number":2,"total":40,"status":"verified"}。同一套原卷用相同的 scope。paper.number 是从 1 起的原卷题号，paper.total 是整套卷子的题号上限，缺号也计在内。同卷同一编号只收一次，保留该题的各小问。无法确认原卷编号或总数时省略 paper。status 取 verified（原题已核实）、partial（有裁切或待核内容）或 substitute（代练）。不要把代练标作已核实的原题。
 3. qtype 只能是 "单选题"、"多选题"、"判断题"、"填空题"、"简答题" 或 "分析题"。单选题和多选题的 options 按原顺序放 2 至 15 个选项文本，不带字母前缀。纯图片选项写空字符串 ""，保留它在数组中的位置。单选题答案写 "B"，多选题写 "AC" 这样的连续大写字母，按选项顺序排列。判断题固定用 ["正确", "错误"]，对写 "A"，错写 "B"。
-4. 填空题每空用 ____ 标记，按顺序用 | 分隔各空答案，同一空的等价答案用 ~ 分隔。空数必须与答案组数一致，最多 80 空。仅当各空可互换时在 description 写“顺序不限”。填空题、简答题和分析题的 options 都填 []。
+4. 填空题每空用 ____ 标记，按顺序用 | 分隔各空答案，同一空的等价答案用 ~ 分隔。空数必须与答案组数一致，最多 80 空。允许调换次序时可用 "blank_groups":[[1,2,3],[4,6]]，表示前 3 空组内可换序，第 4 和第 6 空也可互换。空号从 1 起，同一空号不能重复出现，未列出的空位置固定。只有全部空都能互换时才可在 description 写“顺序不限”。填空题、简答题和分析题的 options 都填 []。
 简答题和分析题将完整参考答案写入 correct_answer。可按原答案分出便于逐条自评的要点，写入可选字段 points，最多 80 个非空字符串。例如 "points":["明确假设条件","推导关系式","说明结论及适用范围"]。请用具体答案替换示例，不另造评分标准。不能可靠拆分时省略 points。
 
 数学公式的处理
@@ -121,6 +122,7 @@ function welcome(){
  '<h1>开始你的练习</h1><p>选择 JSON 题库或学习包 ZIP，无需解压。<br>题目和记录仅存于此浏览器。</p><div class="importOps">'+
  button('upload','选择文件','Folder','importMain')+button('restore','恢复备份','History','importOld')+
  '</div>'+pasteLink()+'</div><img class="machine" alt="" src="./scope.svg"></section>'+
+ bookEntry()+
  conversionHelp()+
  '<section class="card firstSteps"><div class="section-head"><h2>在手机上刷题</h2>'+button('settings','使用帮助','CircleHelp','link small')+'</div>'+
  '<div class="stepGrid">'+[
@@ -148,7 +150,7 @@ function settings(){
  '<h3>文件备份</h3><p>含题库、作答、笔记、收藏、阅读进度、设置和考试记录。文件包含个人信息，请妥善保管。</p>'+
  '<div class="actions saveOps">'+button('backup','导出备份','Download','outline')+button('restore','恢复备份','History','outline')+'</div>'+pasteLink(true)+
  (banks.length?'<div class="mergeEntry">'+button('merge','合并进度','History','outline small')+'<span>从旧备份补入记录，保留本机题库。</span></div>':'')+
- '<h3>教材与课件</h3><p>备份包含题内配图和原页索引。本机已保存的原页仍可阅读。换浏览器后，先恢复备份，再到「题库管理」选择原 ZIP 补齐原页。</p>'+button('shelf','打开本机书架','BookOpen','link small')+
+ '<h3>教材与课件</h3><p>备份含题内配图和原页索引。换浏览器后，到「教材管理」用原学习包 ZIP 补齐原页。教材与题库无论先导入哪一个，都会按课程标识关联。</p>'+button('books','教材管理','BookOpen','link small')+
  '<h3>添加到手机桌面</h3><p>iPhone 用 Safari 打开，点分享，再选“添加到主屏幕”。安卓可在浏览器菜单里选择“安装应用”或“添加到主屏幕”。请从桌面图标打开后再导入。</p>'+
  '<h3>离线练习</h3><p>首次请联网打开，等上方提示“已可离线使用”。浏览器可能在空间不足时清理数据，请保留题库文件和最近的备份。</p>'+
  button('format','查看题库格式','FileText','link small')+'</div>')
@@ -184,6 +186,8 @@ function bankFormat(){
  modal('导入题库','<p>选择题库（.json）或配套学习包（.zip，无需解压）。完整备份可通过“恢复备份”导入。</p><p>也可按以下结构制作题库。</p><pre class="example">'+esc(JSON.stringify({
   format:'tk.bank',version:1,name:'练习',questions:[{number:1,scope:'第一组',qtype:'单选题',content:'示例题干',figures:[],options:['选项一','选项二'],option_figures:[[],[]],correct_answer:'A',explanation:'示例解析',explanation_figures:[]}]
  },null,2))+'</pre><p>多选答案写 AC。填空用 ____ 标记，多个空用 | 分隔，同义答案用 ~ 分隔。允许换序时在 description 中写“顺序不限”。</p>'+
+ '<p>部分填空可互换时，填写 "blank_groups":[[1,2,3],[4,6]]。空号从 1 开始，全组不可重复，同组内可换序，其他空固定。</p>'+
+ '<p>原卷题可加 "paper":{"number":2,"total":40,"status":"verified"}。按 scope 和原卷题号汇总，状态分别为 verified（已核实）、partial（不完整）、substitute（代练）。</p>'+
  '<p>公式用 $...$ 包围，独占一行用 $$...$$。例如在 JSON 文件中写 "$\\\\frac{x_{1}}{2}$"。填空标记放在公式外，填空答案保留普通文字或数字。</p>'+
  '<p>简答题和分析题用 correct_answer 存完整参考答案，options 填 []。可用 points 数组按顺序列出自评要点，最多 80 条非空文字。</p>'+
  '<p>题干图放在 figures，解析图放在 explanation_figures。选项图放在 option_figures，每个选项对应一个数组，无图用 []，纯图片选项在 options 中填空字符串。无图的字段可以省略，原来的 figure 单图仍可用。</p>'+
@@ -210,7 +214,7 @@ async function chooseFile(restore=false){
   // Some browsers consume the tap even when they cannot open the document picker.
   await closeImportDialog();
   modal('选择文件','<p>无法直接打开文件管理器，可以改用浏览器的菜单选择题库或学习包文件。</p><div class="foot">'+
-   button('close','取消',null,'outline')+button(restore==='merge'?'pickMerge':restore?'pickBackup':'pickBank','继续选文件','Folder','primary')+'</div>');
+   button('close','取消',null,'outline')+button(restore==='book'?'pickBook':restore==='merge'?'pickMerge':restore?'pickBackup':'pickBank','继续选文件','Folder','primary')+'</div>');
   return
  }
  return importFile(file,restore)
@@ -219,7 +223,7 @@ function chooseWithInput(restore=false){
  const input=document.getElementById('openFile');
  // Some mobile pickers offer only media for a JSON filter. Validate the contents after selection.
  if(mobilePicker())input.removeAttribute('accept');
- else input.accept=restore?'.json,application/json':'.json,.zip,application/json,application/zip';
+ else input.accept=restore==='book'?'.zip,application/zip':restore?'.json,application/json':'.json,.zip,application/json,application/zip';
  input.value='';
  input.onchange=()=>importFile(input.files[0],restore);
  input.click()
@@ -259,6 +263,13 @@ async function pasteJSON(restore=false){
 async function importFile(file,restore=false,error=null){
  if(!file)return;
  try{
+  if(restore==='book'){
+   if(await file.slice(0,2).text()!=='PK')throw Error('仅导入教材需要配套学习包 ZIP。无需解压，普通 PDF、JSON 或自行压缩的文件不能直接导入。');
+   const {media}=await unpackCourse(file,true);
+   await libraryStore.installCourse(media);
+   const id=media.index.id,count=linkedBanks(id).length;
+   return await bookChanged(id,count?'已导入教材，自动关联 '+count+' 个题库。':'已导入教材。稍后导入配套题库即可自动关联。')
+  }
   if(/^(image|video|audio)\//i.test(file.type))throw Error('请选择题库 JSON 或配套学习包 ZIP。');
   let data,media;
   if(/\.zip$/i.test(file.name)||file.type==='application/zip'||(!error&&file.slice&&await file.slice(0,2).text()==='PK')){
@@ -297,10 +308,13 @@ async function importFile(file,restore=false,error=null){
   }
   if(pop.open)pop.close();
   clearInterval(timerRef);window.examProfile?.stop?.();
-  await refresh();setDefaults();history.replaceState({},'','./');home();tell(msg)
+  await refresh();
+  if(!media&&data?.format==='tk.bank'&&banks.find(b=>b.id===selection[0])?.courses.some(c=>c.available))msg+='，已自动关联教材';
+  setDefaults();history.replaceState({},'','./');home();tell(msg)
  }catch(e){
   const message=e instanceof TypeError?'内容不完整，请检查题库或备份。':e.message;
   if(error&&error.isConnected&&pop.open){error.textContent=message;return}
+  if(restore==='book')return modal('未能导入教材','<p>'+esc(message)+'</p><div class="foot">'+button('books','教材管理',null,'outline')+button('uploadBook','重选 ZIP','Folder','primary')+'</div>');
   modal('未能导入','<p>'+esc(message)+'</p><div class="foot">'+button(restore==='merge'?'mergePaste':restore?'pasteBackup':'pasteBank',restore?'粘贴备份':'粘贴 JSON',null,'outline')+button('close','知道了',null,'primary')+'</div>')
  }
 }
@@ -402,7 +416,7 @@ async function mergePreview(rows,kind,allowRestore=false){
    body+='<div class="mergeStats">'+metric(count,'匹配旧题')+metric(extra,'新增题目')+metric(done,'已练保留')+'</div>'+
     '<p>更新后共 <b>'+(to.items.length+left)+'</b> 题。保留原有的作答记录、错题和标记。新增题目从未做开始。</p>';
    if(left)body+='<p class="mergeWarning">有 '+left+' 道旧题未匹配，将保留在末尾。题号冲突时为旧题分配空闲编号。</p>';
-   body+='<div class="mergeTip">按内容匹配。简答题修订时，文件中保留了原题干和原答案的题目可以沿用进度。请先核对匹配数量。要分开练习，可以另存为新题库。</div>'
+   body+='<div class="mergeTip">按内容匹配。题目修订后，文件里保留了旧版题面和答案的题目可以沿用进度。请先核对匹配数量。要分开练习，可以另存为新题库。</div>'
   }else{
    body+='<div class="mergeStats">'+metric(count,'匹配题目')+metric(done-both,'补入已练')+metric(both,'两边已练')+'</div>'+
     '<p>合并匹配题目的作答和答卷，保留本机题库。相同记录会去重。'+
