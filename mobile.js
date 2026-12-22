@@ -1,5 +1,11 @@
 'use strict';
-try{document.documentElement.dataset.theme=localStorage.getItem('tk.theme')||'light'}catch{}
+const skins={jade:'远山青黛',orbit:'星轨观测站',desk:'晚霞书房',coast:'晴海列车',classic:'经典'};
+function applyTheme(){
+ const root=document.documentElement,skin=localStorage.getItem('tk.skin');
+ root.dataset.skin=Object.hasOwn(skins,skin)?skin:'classic';
+ root.dataset.theme=localStorage.getItem('tk.theme')==='dark'?'dark':'light'
+}
+try{applyTheme()}catch{}
 let offlineMessage='正在准备离线资源';
 function setReadiness(message){
  offlineMessage=message;
@@ -143,6 +149,7 @@ function progressEntry(){
 function settings(){
  const goal=libraryStore.mastery();
  modal('设置与备份','<div class="settings">'+readiness()+
+ studyHub.themeEntry()+
  '<div class="studySettings">'+button('preferences','学习计划与显示','SlidersHorizontal','outline small')+button('keySettings','快捷键','Settings','outline small')+'</div>'+
  '<label class="masterySetting">错题掌握标准<select id="mastery">'+[1,2,3].map(n=>'<option value="'+n+'" '+(n===goal?'selected':'')+'>连续答对 '+n+' 次</option>').join('')+'</select></label>'+
  '<p id="masteryHint" role="status">达标后自动移出错题本。手动移出会保留原来的对错记录。</p>'+
@@ -159,7 +166,7 @@ function settings(){
   try{
    localStorage.setItem('tk.mastery',select.value);
    await refresh();
-   hint.textContent='已更新。错题本还有 '+total.filter(q=>q.status==='wrong').length+' 题待巩固。';
+   hint.textContent='已更新。当前范围还有 '+wrongCount()+' 道错题待巩固。';
    if(screen==='home')home();
    else if(screen==='wrong')await wrongBook();
    else header()

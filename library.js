@@ -1,5 +1,5 @@
 'use strict';
-let recent=[],wrongs=[],historyFilter='all',searchSeq=0;
+let recent=[],historyFilter='all',searchSeq=0,wrongSeq=0;
 const markName=(x)=>esc([x.scope,(x.description||'').split(' · ')[0]||'第 '+x.number+' 题',x.qtype].filter(Boolean).join('　'));
 const titleBlock=(heading,aux='')=>`<div class="pagehead"><h1>${esc(heading)}</h1><span class="grow"></span>${aux}</div>`;
 function solution(q,r){
@@ -23,20 +23,36 @@ async function search(){
  }
  node.oninput=paint;paint()
 }
-async function wrongBook(){
- const last=screen==='wrong'?['wrongBank','wrongType','wrongOrder','wrongFind'].map(k=>[k,$('#'+k)?.value]).filter(([,v])=>v):[];
- screen='wrong';header();wrongs=await api('wrongbook');
+async function wrongBook(toggle=false){
+ const seq=++wrongSeq;
+ const last=screen==='wrong'&&!toggle?['wrongBank','wrongType','wrongOrder','wrongFind'].map(k=>[k,$('#'+k)?.value]).filter(([,v])=>v):[];
+ // Looking across banks is temporary and never changes the home selection.
+ allWrongBanks=screen==='wrong'&&banks.length>1&&(toggle?!allWrongBanks:allWrongBanks);
+ screen='wrong';header();
+ const pool=await api('wrongbook');
+ if(seq!==wrongSeq||screen!=='wrong')return;
+ const available=allWrongBanks?banks:banks.filter(b=>selection.includes(b.id));
+ const visible=new Set(available.map(b=>b.id));
+ const wrongs=pool.filter(q=>visible.has(q.subject_id));
+ const scopeName=allWrongBanks?'全部题库':available.map(b=>b.name).join('、');
+ const scopeBar=banks.length?`<div class="wrongScope">
+ <div><small>${allWrongBanks?'共 '+banks.length+' 个题库':'当前题库'}</small><strong>${esc(scopeName)}</strong></div>
+ ${banks.length>1?button('toggleWrongScope',allWrongBanks?'只看当前题库':'查看全部错题',null,'small outline','aria-pressed="'+allWrongBanks+'"'):''}</div>`:'';
+ const bankFilter=available.length>1?`<select id="wrongBank" aria-label="筛选题库"><option value="">${allWrongBanks?'全部题库':'所选题库'}</option>${available.map(x=>'<option value="'+x.id+'">'+esc(shortTitle(x.name))+'</option>').join('')}</select>`:'';
+ recent=[];
  main.innerHTML=titleBlock('错题本',wrongs.length?button('wrongRun','重练错题','RotateCcw','primary'):'')+
- (!wrongs.length?empty('暂时没有错题','答错的题目会收在这里，达到设置的连续答对次数后会自动移出。',button('reload','开始练习','Play','primary'),'CheckCircle2'):
- studyHub.wrongIntro(wrongs)+`<div class="card library"><div class="filters">${fieldSearch('wrongFind','搜索错题或考点')}<select id="wrongBank" aria-label="筛选题库"><option value="">全部题库</option>${banks.map(x=>'<option value="'+x.id+'">'+esc(shortTitle(x.name))+'</option>').join('')}</select><select id="wrongType" aria-label="筛选题型"><option value="">全部题型</option>${uniq(wrongs.map(q=>q.qtype)).map(v=>'<option>'+esc(v)+'</option>').join('')}</select></div><div id="wrongList"></div></div>`);
+ scopeBar+(!wrongs.length?empty(pool.length?'当前题库暂无错题':'暂时没有错题','答错的题目会收在这里，达到设置的连续答对次数后会自动移出。',button('reload','开始练习','Play','primary'),'CheckCircle2'):
+ studyHub.wrongIntro(wrongs)+`<div class="card library"><div class="filters">${fieldSearch('wrongFind','搜索错题或考点')}${bankFilter}<select id="wrongType" aria-label="筛选题型"><option value="">全部题型</option>${uniq(wrongs.map(q=>q.qtype)).map(v=>'<option>'+esc(v)+'</option>').join('')}</select></div><div id="wrongList"></div></div>`);
  if(!wrongs.length)return;
  for(const [id,value] of last){
   const el=$('#'+id);
+  if(!el)continue;
   if(id==='wrongType'&&![...el.options].some(opt=>opt.value===value))el.add(new Option(value,value));
   el.value=value
  }
  function filter(){
-  recent=studyHub.sortWrong(wrongs).filter(x=>(!$('#wrongBank').value||x.subject_id===+$('#wrongBank').value)&&(!$('#wrongType').value||x.qtype===$('#wrongType').value)&&contains(x,$('#wrongFind').value.trim()));
+  const bank=+($('#wrongBank')?.value||0),type=$('#wrongType').value,term=$('#wrongFind').value.trim();
+  recent=studyHub.sortWrong(wrongs).filter(x=>(!bank||x.subject_id===bank)&&(!type||x.qtype===type)&&contains(x,term));
   $('[data-do="wrongRun"]').disabled=!recent.length;
   studyHub.updateWrong(recent);
   $('#wrongList').innerHTML='<p class="muted">共 '+recent.length+' 题，点击题目查看解析</p>'+recent.map(q=>entry(q,undefined,
@@ -44,17 +60,48 @@ async function wrongBook(){
  }
  $$('.filters input,.filters select,#wrongOrder').forEach(el=>el.oninput=filter);filter()
 }
+function updateSessionSelection(){
+ const all=$('#allSessions'),count=$$('.recordid:checked',main).length,n=$$('.recordid',main).length;
+ all.checked=count===n;
+ all.indeterminate=count>0&&count<n;
+ $('#sessionCount').textContent='已选 '+count+' / '+n+' 条';
+ $('[data-do="deleteSessions"]',main).disabled=!count
+}
+function selectSessions(value){
+ for(const box of $$('.recordid',main))box.checked=value??!box.checked;
+ updateSessionSelection()
+}
 function historyPage(){
  screen='history';header();
  const rows=sessions.filter(s=>historyFilter==='all'||(historyFilter==='done')===s.is_complete);
- main.innerHTML=titleBlock('练习记录',rows.length?button('deleteSessions','删除所选','Trash2','outline small'):'')+
+ main.innerHTML=titleBlock('练习记录')+
  `<div class="chips tabs">${[['all','全部'],['open','未完成'],['done','已完成']].map(([k,t])=>choice('history',k,t,k===historyFilter)).join('')}</div>`+
  (!rows.length?empty('这里还没有记录','作答后进度会自动保存在本机。',button('reload','开始练习','Play','primary'),'History'):
- '<div class="card library">'+rows.map(s=>`<div class="record">
- ${'<input aria-label="选择这条记录" class="recordid" type="checkbox" value="'+s.id+'">'}
- <div class="recinfo"><strong>${esc(s.name)}</strong><small>${esc(new Date(s.created_at.replace(' ','T')+'Z').toLocaleString('zh-CN',{hour12:false}))}　${esc(s.mode)}</small></div>
+ `<div id="sessionList" class="card library">
+ <div class="sessionTools">
+ <label><input type="checkbox" id="allSessions" aria-label="全选当前列表的练习记录">全选</label>
+ ${button('invertSessions','反选',null,'link small')}
+ <small id="sessionCount" role="status"></small><small class="sessionTip">按住 Shift 可连续选择</small>
+ ${button('deleteSessions','删除所选','Trash2','outline small','disabled')}
+ </div>`+rows.map(s=>`<div class="record">
+ <label class="sessionPick"><input class="recordid" type="checkbox" value="${s.id}">
+ <span class="recinfo"><strong>${esc(s.name)}</strong><small>${esc(new Date(s.created_at.replace(' ','T')+'Z').toLocaleString('zh-CN',{hour12:false}))}　${esc(s.mode)}</small></span></label>
  <div class="recstat"><strong>${s.is_complete?'已完成':'未完成'}</strong><small>共 ${s.total_count} 题　答对 ${s.correct_count} 题</small></div>
  <div class="actions">${s.is_complete?'':button('resume:'+s.id,'继续','Play','primary small')}${button('details:'+s.id,'查看答卷',null,'small outline')}${tool('renameS:'+s.id,'重命名','Pencil')+tool('deleteS:'+s.id,'删除','Trash2')}</div></div>`).join('')+'</div>')
+ if(!rows.length)return;
+ const boxes=$$('.recordid',main);
+ let anchor=-1;
+ $('#allSessions').onchange=e=>selectSessions(e.target.checked);
+ boxes.forEach((box,index)=>{
+  box.onclick=e=>{
+   if(e.shiftKey&&anchor!==-1){
+    for(let i=Math.min(anchor,index);i<=Math.max(anchor,index);i++)boxes[i].checked=box.checked
+   }
+   anchor=index
+  };
+  box.onchange=updateSessionSelection
+ });
+ updateSessionSelection()
 }
 async function details(id){
  const detail=await api('sessions/'+id);
@@ -177,9 +224,10 @@ Object.assign(eventMap,{settings,search,details,copyPrompt,backup:downloadBackup
  pasteBank:()=>pasteJSON(),pasteBackup:()=>pasteJSON(true),
  pickBank:()=>chooseWithInput(),pickBackup:()=>chooseWithInput(true),
  single:async id=>{const q=loaded.get(+id)||await api('questions/'+id);startQuiz([q],shortTitle(titleOf(q.subject_id))+' · 单题练习','单题')},
- wrongRun:()=>startQuiz(recent,'错题本 · '+recent.length+' 题','错题'),
+ toggleWrongScope:()=>wrongBook(true),wrongRun:()=>startQuiz(recent,'错题本 · '+recent.length+' 题','错题'),
  removeWrong:async id=>{await api('wrongbook/'+id,'DELETE');await refresh();await wrongBook();tell('已移出错题本')},
- history:v=>{historyFilter=v;historyPage()},deleteS:id=>deleteSessions([+id]),deleteSessions:()=>deleteSessions(checked('.recordid')),
+ history:v=>{if(v!==historyFilter){historyFilter=v;historyPage()}},invertSessions:()=>selectSessions(),
+ deleteS:id=>deleteSessions([+id]),deleteSessions:()=>deleteSessions(checked('.recordid')),
  renameS:id=>rename('sessions/'+id,sessions.find(s=>s.id===+id).name,'重命名练习'),
  renameG:id=>rename('groups/'+id,groups.find(g=>g.id===+id).name,'重命名分组'),
  renameB:id=>rename('subjects/'+id,titleOf(+id),'重命名题库'),

@@ -39,10 +39,14 @@ function ask(title,message,ok,init=null,danger=false){
   $('#confirm').onsubmit=e=>{e.preventDefault();const v=init===null?true:$('#promptName').value.trim();if(!v)return;resolve(v);pop.close()}
  })
 }
+let allWrongBanks=false;
+function wrongScopeItems(){return screen==='wrong'&&allWrongBanks?total:bankItems()}
+function wrongCount(){return wrongScopeItems().filter(q=>q.status==='wrong').length}
 function header(){
+ const mistakes=wrongCount();
  const nav=[['home','BookOpen','开始练习','./'],['wrong','BookMarked','错题本','./#view=wrong'],['history','History','练习记录','./#view=history'],...[['manage','Folders','题库管理','./#view=manage']]];
- $('#top').innerHTML=`<div class="wrap head"><a class="brand" href="./"><img width="37" height="37" src="./mark.svg" alt="">题库练习</a>
- <nav>${nav.map(([v,g,t,h])=>`<a href="${h}" ${screen===v||screen==='quiz'&&v==='home'?'aria-current="page"':''}>${ic(g,18)}${t}${v==='wrong'&&total.some(x=>x.status==='wrong')?'<b>'+total.filter(x=>x.status==='wrong').length+'</b>':''}</a>`).join('')}</nav>
+ $('#top').innerHTML=`<div class="wrap head"><a class="brand" href="./"><svg class="brandMark" aria-hidden="true" width="37" height="37" viewBox="0 0 44 44"><rect width="44" height="44" rx="13" fill="currentColor"/><path fill="white" d="M9 12Q16 11 22 15Q28 11 35 12V31Q28 30 22 34Q16 30 9 31Z"/><path fill="currentColor" opacity=".2" d="M22 15V33Q28 29 35 30V12Q28 11 22 15"/><path d="M7 23H15L18 19L22 27L26 17L29 23H37" stroke="currentColor" fill="none" stroke-width="2.5" stroke-linejoin="round"/></svg>题库练习</a>
+ <nav>${nav.map(([v,g,t,h])=>`<a href="${h}" ${screen===v||screen==='quiz'&&v==='home'?'aria-current="page"':''}>${ic(g,18)}${t}${v==='wrong'&&mistakes?'<b>'+mistakes+'</b>':''}</a>`).join('')}</nav>
  <div class="helpers">${screen==='quiz'||screen==='exam'||!banks.length?'':tool('search','搜索题目 (Ctrl K)','Search')}${tool('theme','切换深浅模式',document.documentElement.dataset.theme==='dark'?'Sun':'Moon')}${tool('settings','设置','Settings')}</div></div>`;
 }
 async function refresh(){
@@ -229,7 +233,7 @@ async function launch(items,preset='顺序',size=0,dedup=false){
  }finally{launching=false}
 }
 Object.assign(eventMap,{
- toConfig:()=>$('#builder').scrollIntoView({block:'center'}),close:()=>pop.close(),theme:()=>{let val=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=val;localStorage.setItem('tk.theme',val);header()},
+ toConfig:()=>$('#builder').scrollIntoView({block:'center'}),close:()=>pop.close(),theme:()=>eventMap.setTone(document.documentElement.dataset.theme==='dark'?'light':'dark'),
  banks:()=>picker(true),scope:()=>picker(false),toggleAll:()=>{const list=$$('.checklist input',pop),on=!list.every(n=>n.checked);list.forEach(x=>x.checked=on)},
  sort:()=>{order=order==='new'?'old':'new';home()},kind:i=>{const k=typeList(bankItems())[i];kinds=i==='-1'?[]:kinds.includes(k)?kinds.filter(x=>x!==k):[...kinds,k];if(kinds.length===typeList(bankItems()).length) kinds=[];renderConfig()},
  filter:x=>{scopeMode=x;renderConfig()},mode:x=>{mode=x;renderConfig()},limit:x=>{limit=Number(x);renderConfig()},reset:()=>{localStorage.removeItem('tk.dedup');setDefaults();renderConfig()},

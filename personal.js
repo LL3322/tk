@@ -2,7 +2,7 @@
 // Only personal annotations and preferences live here. Question contents and attempts
 // stay in the existing database. Only complete backups include the personal profile.
 const studyHub=(()=>{
- const KEY='tk.personal.v1', prefs=['tk.theme','tk.shuffle','tk.dedup','tk.mastery','tk.keys'];
+ const KEY='tk.personal.v1', prefs=['tk.theme','tk.skin','tk.shuffle','tk.dedup','tk.mastery','tk.keys'];
  const blank=()=>({version:1,items:{},pages:{},goal:10,priority:'balanced',deadline:'',font:100,spacing:0,accent:'blue'});
  const text=(s,len)=>typeof s==='string'?s.slice(0,len):'';
  const bounded=(n,min,max,def)=>Number.isInteger(n)&&n>=min&&n<=max?n:def;
@@ -46,12 +46,13 @@ const studyHub=(()=>{
  try{profile=read()}catch{tell('未能读取个人资料，请先导出备份并检查浏览器存储空间')}
  function appearance(){
   const root=document.documentElement;
-  root.dataset.accent=profile.accent;
+  applyTheme();
+  root.dataset.accent=root.dataset.skin==='classic'?profile.accent:'blue';
   root.dataset.type=profile.font===100?'':String(profile.font);
   root.style.setProperty('--study-zoom',profile.font/100);
   root.dataset.spacing=String(profile.spacing);
   root.style.setProperty('--study-spacing',profile.spacing||1.8);
-  root.dataset.theme=localStorage.getItem('tk.theme')==='dark'?'dark':'light'
+  updateThemeControls()
  }
  appearance();
  function save(profileNext){
@@ -59,7 +60,10 @@ const studyHub=(()=>{
   catch{throw Error('个人资料保存失败，请先检查浏览器可用空间。')}
   profile=profileNext
  }
- window.addEventListener('storage',e=>{if(e.key===KEY){profile=read();appearance()}});
+ window.addEventListener('storage',e=>{
+  if(e.key===KEY)profile=read();
+  if([KEY,'tk.skin','tk.theme'].includes(e.key))appearance()
+ });
  function combine(local,incoming,page){
   for(const [k,v] of Object.entries(incoming)){
    const prev=local[k];
@@ -103,6 +107,8 @@ const studyHub=(()=>{
       if(v.length>4096)throw Error('快捷键设置无效。');
       const keys=JSON.parse(v);
       if(!keys||typeof keys!=='object'||Array.isArray(keys))throw Error('快捷键设置无效。')
+     }else if(k==='tk.skin'){
+      if(!Object.hasOwn(skins,v))continue
      }else if(!(k==='tk.theme'?['light','dark']:k==='tk.mastery'?['1','2','3']:['0','1']).includes(v))continue;
      put(k,v)
     }
@@ -252,6 +258,42 @@ const studyHub=(()=>{
   return `<div class="nextStep"><small>建议再练</small><strong>${esc(weak.name)}</strong><div>本次有 ${weak.miss} 道相关题未答对</div>${src.length?button('followTopic','换 '+src.length+' 道同类题','Target','outline small'):button('insights','查看掌握情况','ChartColumn','link small')}</div>`
  }
  const choose=(id,label,values,value)=>`<label>${label}<select id="${id}">${values.map(([key,name])=>`<option value="${esc(key)}" ${key===value?'selected':''}>${esc(name)}</option>`).join('')}</select></label>`;
+ function themeEntry(){
+  const {skin,theme}=document.documentElement.dataset;
+  return button('themes',`<span class="themeArt" data-art="${skin}"></span><strong>主题外观</strong><span class="themeCurrent">${skins[skin]} · ${theme==='dark'?'深色':'浅色'}</span>${ic('ChevronRight',17)}`,null,'themeEntry')
+ }
+ function updateThemeControls(){
+  const {skin,theme}=document.documentElement.dataset;
+  const dark=theme==='dark';
+  $('meta[name="theme-color"]').content=getComputedStyle(document.documentElement).getPropertyValue('--blue').trim();
+  const icon=$('#top [data-do="theme"]');
+  if(icon)icon.innerHTML=ic(dark?'Sun':'Moon');
+  const entry=$('.themeEntry',pop);
+  if(entry)entry.outerHTML=themeEntry();
+  if(!pop.classList.contains('themePicker'))return;
+  for(const el of $$('[data-swatch]',pop))el.setAttribute('aria-pressed',el.dataset.swatch===skin);
+  for(const el of $$('[data-tone]',pop))el.setAttribute('aria-pressed',el.dataset.tone===theme);
+ }
+ function themes(){
+  const options=Object.entries(skins).map(([key,name])=>button('setSkin:'+key,
+   `<span class="themeArt" data-art="${key}"><span class="themeCheck">${ic('Check',16)}</span></span>
+    <span class="themeCaption"><strong>${name}</strong><span class="swatches" aria-hidden="true"><i></i><i></i><i></i></span></span>`,null,'themeTile',`data-swatch="${key}"`)).join('');
+  modal('主题外观',`<div class="themeModes"><span>点选后自动保存</span><div role="group" aria-label="显示模式">
+    ${button('setTone:light','浅色','Sun','small','data-tone="light"')}${button('setTone:dark','深色','Moon','small','data-tone="dark"')}</div></div>
+    <div class="themeGrid" role="group" aria-label="选择主题">${options}</div>
+    <div class="themeFoot">${button('settings','返回设置',null,'link')}${button('close','完成',null,'primary')}</div>`,'wide themePicker');
+  updateThemeControls()
+ }
+ function setSkin(value){
+  if(!Object.hasOwn(skins,value))return;
+  localStorage.setItem('tk.skin',value);
+  appearance()
+ }
+ function setTone(value){
+  if(!['light','dark'].includes(value))return;
+  localStorage.setItem('tk.theme',value);
+  appearance()
+ }
  function preferences(){
   modal('学习计划与显示',`<form id="profileForm">
    <div class="planForm">
@@ -261,7 +303,7 @@ const studyHub=(()=>{
     <label class="fullRow shuffleSetting"><input type="checkbox" id="doShuffle" ${localStorage.getItem('tk.shuffle')==='1'?'checked':''}>打乱选择题选项</label>
     ${choose('typeSize','答题字号', [90,100,110,125,140].map(x=>[x,x+'%']),profile.font)}
     ${choose('spacing','行距',[[0,'默认'],[1.6,'紧凑'],[2,'宽松'],[2.3,'加宽']],profile.spacing)}
-    ${choose('accent','主题色',[['blue','靛蓝'],['teal','松绿'],['plum','紫藤']],profile.accent)}
+    ${document.documentElement.dataset.skin==='classic'?choose('accent','经典配色',[['blue','靛蓝'],['teal','松绿'],['plum','紫藤']],profile.accent):''}
     ${choose('tone','显示模式',[['light','浅色'],['dark','深色']],document.documentElement.dataset.theme)}
    </div>
    <div class="foot">${button('keySettings','快捷键','Keyboard','link')}<span class="grow"></span>${button('close','取消')}<button class="btn primary">保存设置</button></div>
@@ -269,7 +311,7 @@ const studyHub=(()=>{
   $('#profileForm').onsubmit=e=>{
    e.preventDefault();
    try{
-    const next={...read(),goal:+$('#dailyGoal').value,priority:$('#priority').value,deadline:$('#deadline').value,font:+$('#typeSize').value,spacing:+$('#spacing').value,accent:$('#accent').value};
+    const next={...read(),goal:+$('#dailyGoal').value,priority:$('#priority').value,deadline:$('#deadline').value,font:+$('#typeSize').value,spacing:+$('#spacing').value,accent:$('#accent')?.value||profile.accent};
     save(next);localStorage.setItem('tk.theme',$('#tone').value);localStorage.setItem('tk.shuffle',$('#doShuffle').checked?'1':'0');
     appearance();pop.close();
     if(screen==='home')home();else if(screen!=='exam')header();
@@ -284,7 +326,7 @@ const studyHub=(()=>{
  }
  let byId=new Map(),dueQuestions=[];
  function sortWrong(wrongs){
-  const sorted=schedule(total).queue.filter(x=>x.wrong);
+  const sorted=schedule(wrongScopeItems()).queue.filter(x=>x.wrong);
   byId=new Map(sorted.map(x=>[x.q.id,x]));
   const rows=new Map(wrongs.map(q=>[q.id,q]));
   const mode=$('#wrongOrder')?.value;
@@ -473,9 +515,9 @@ const studyHub=(()=>{
   if(!a.note&&!a.star&&!a.marks.length)delete next.pages[key];else next.pages[key]=a;
   save(next)
  }
- Object.assign(eventMap,{planInfo,goPlan,preferences,insights:()=>insights(),focus:()=>insights(true),dimension:updateDimension,moreGroups:()=>{maxShown+=60;drawGroups()},
+ Object.assign(eventMap,{planInfo,goPlan,preferences,themes,setSkin,setTone,insights:()=>insights(),focus:()=>insights(true),dimension:updateDimension,moreGroups:()=>{maxShown+=60;drawGroups()},
   trend:n=>{span=+n;drawGraph()},topicGo,wrongDue:()=>startQuiz(dueQuestions,'到期错题 · '+dueQuestions.length+' 题','错题'),
   notes:notebook,memo,favorite,related,practiceNotes:()=>launch(shownNotes,'笔记收藏'),noteMore:()=>{limitNotes+=25;drawNotes()},renameFolder});
- return {today,nextStep,insights,notebook,wrongIntro,wrongLabel,sortWrong,updateWrong,pageNote,savePage,
+ return {today,themeEntry,nextStep,insights,notebook,wrongIntro,wrongLabel,sortWrong,updateWrong,pageNote,savePage,
   pages:course=>Object.entries(profile.pages).filter(([key])=>key.startsWith(course+'.')).sort((a,b)=>b[1].at-a[1].at)}
 })();

@@ -1,7 +1,7 @@
 'use strict';
-const prefix='tk-shell-'+self.registration.scope+'-',version=prefix+'books-coverage-20261222.1';
+const prefix='tk-shell-'+self.registration.scope+'-',version=prefix+'scenes-20261222.3';
 const assets=["personal.js", "exam.js", "personal.css", "practice-extra.css", "merge.css", "exam.css", "grading.js", "icon-192.png", "icon-512.png", "icons.js", "index.html", "katex.min.css", "katex.min.js", "library.js", "manifest.webmanifest", "mark.svg", "mobile.js", "offline.js", "practice.js", "reader.js", "scope.svg", "study.css", "study.js"];
-assets.push('books.css');
+assets.push('books.css','themes.css','scene-jade.svg','scene-orbit.svg','scene-desk.svg','scene-coast.svg');
 const path=new URL(self.registration.scope).pathname;
 self.addEventListener('install',event=>{
  event.waitUntil((async()=>{

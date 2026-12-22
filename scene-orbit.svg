@@ -1,0 +1,261 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 240" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".12">
+      <stop stop-color="#151639"/>
+      <stop offset=".34" stop-color="#242052"/>
+      <stop offset=".57" stop-color="#332269"/>
+      <stop offset=".78" stop-color="#342368"/>
+      <stop offset="1" stop-color="#181945"/>
+    </linearGradient>
+    <radialGradient id="haze">
+      <stop stop-color="#9b73fa" stop-opacity=".75"/>
+      <stop offset=".52" stop-color="#7644e7" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#4c34c1" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="plume">
+      <stop stop-color="#ff9dba" stop-opacity=".8"/>
+      <stop offset=".39" stop-color="#e65ebc" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#c444d3" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ice">
+      <stop stop-color="#a1beff" stop-opacity=".76"/>
+      <stop offset=".4" stop-color="#7388ff" stop-opacity=".41"/>
+      <stop offset="1" stop-color="#6364f1" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="drift" x2="1" y2="0">
+      <stop stop-color="#9ca6ff" stop-opacity="0"/>
+      <stop offset=".42" stop-color="#d3c3ff" stop-opacity=".58"/>
+      <stop offset="1" stop-color="#9ca6ff" stop-opacity=".2"/>
+    </linearGradient>
+    <linearGradient id="flame" x2="1" y2="0">
+      <stop stop-color="#ffd7ba" stop-opacity="0"/>
+      <stop offset=".55" stop-color="#ffc4be" stop-opacity=".63"/>
+      <stop offset="1" stop-color="#fff3d8"/>
+    </linearGradient>
+    <radialGradient id="glint">
+      <stop stop-color="white"/>
+      <stop offset=".14" stop-color="#fff6e5" stop-opacity=".8"/>
+      <stop offset=".41" stop-color="#ffbfd7" stop-opacity=".21"/>
+      <stop offset="1" stop-color="#fc99ff" stop-opacity="0"/>
+    </radialGradient>
+    <g id="star">
+      <circle r="12" fill="url(#glint)"/>
+      <path d="M0-9Q.6-1 1.9-.7L7 0 1.9.7Q.6 1 0 9Q-.6 1-1.9.7L-7 0-1.9-.7Q-.6-1 0-9Z" fill="#fff5df"/>
+    </g>
+    <g id="fix" stroke="#b8cfff" fill="none" stroke-width=".72">
+      <circle r="5.2"/>
+      <path d="M-8.2 0h5m6.4 0h5M0-8.2v5m0 6.4v5"/>
+      <circle r="1" stroke="none" fill="#faf4ff"/>
+    </g>
+    <pattern id="dust" patternUnits="userSpaceOnUse" width="232" height="167">
+      <path d="M12 105h.1M45 41h.1M92 51h.1M101 106h.1M132 12h.1M185 32h.1M221 103h.1M145 65h.1M82 77h.1M121 156h.1M217 144h.1M56 113h.1M10 148h.1M164 87h.1M32 23h.1M87 146h.1M145 123h.1M223 95h.1M167 159h.1M164 150h.1M62 19h.1M190 125h.1M105 40h.1M24 111h.1M52 86h.1M200 59h.1M27 65h.1" stroke="#d3d5ff" stroke-width="1.2" stroke-linecap="round"/>
+      <path d="M16 35h.1M71 143h.1M152 43h.1M121 101h.1M210 15h.1M202 81h.1M44 132h.1" stroke="#ffefdc" stroke-width="1.75" stroke-linecap="round"/>
+    </pattern>
+    <linearGradient id="veil">
+      <stop stop-color="#151639" stop-opacity=".92"/>
+      <stop offset=".54" stop-color="#332269" stop-opacity=".77"/>
+      <stop offset=".7" stop-color="#332269" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="world" cx=".27" cy=".1" r=".88">
+      <stop stop-color="#fff4c9"/>
+      <stop offset=".24" stop-color="#ffbc80"/>
+      <stop offset=".45" stop-color="#f98277"/>
+      <stop offset=".67" stop-color="#d24094"/>
+      <stop offset=".88" stop-color="#752a9f"/>
+      <stop offset="1" stop-color="#4c2c90"/>
+    </radialGradient>
+    <radialGradient id="dusk" cx=".31" cy=".12" r=".92">
+      <stop offset=".37" stop-color="#471466" stop-opacity="0"/>
+      <stop offset=".61" stop-color="#551560" stop-opacity=".21"/>
+      <stop offset=".79" stop-color="#39165e" stop-opacity=".63"/>
+      <stop offset=".93" stop-color="#201345" stop-opacity=".88"/>
+      <stop offset="1" stop-color="#29205d" stop-opacity=".92"/>
+    </radialGradient>
+    <radialGradient id="horizon">
+      <stop offset=".76" stop-color="#8279fa" stop-opacity="0"/>
+      <stop offset=".94" stop-color="#a978ff" stop-opacity=".27"/>
+      <stop offset=".99" stop-color="#e4baff" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#fff0c5"/>
+    </radialGradient>
+    <radialGradient id="day" cx=".31" cy=".09" r=".62">
+      <stop stop-color="#fffddb" stop-opacity=".85"/>
+      <stop offset=".29" stop-color="#ffe298" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#ff9857" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1=".3" y1="0" x2=".65" y2="1">
+      <stop stop-color="#fff6d3"/>
+      <stop offset=".42" stop-color="#ffaeb9"/>
+      <stop offset="1" stop-color="#9079ff"/>
+    </linearGradient>
+    <linearGradient id="rings" gradientUnits="userSpaceOnUse" x1="-173" x2="173" y1="0" y2="0">
+      <stop stop-color="#e47bcb"/>
+      <stop offset=".05" stop-color="#ffb994"/>
+      <stop offset=".18" stop-color="#fff2c5"/>
+      <stop offset=".34" stop-color="#ffcca2"/>
+      <stop offset=".5" stop-color="#ff97b9"/>
+      <stop offset=".69" stop-color="#c27ce3"/>
+      <stop offset=".83" stop-color="#e1b8ff"/>
+      <stop offset=".97" stop-color="#9c87ff"/>
+      <stop offset="1" stop-color="#c5a8ff"/>
+    </linearGradient>
+    <linearGradient id="eclipse" gradientUnits="userSpaceOnUse" x1="72" y1="0" x2="153" y2="0">
+      <stop stop-color="#241644" stop-opacity=".7"/>
+      <stop offset=".48" stop-color="#2a155e" stop-opacity=".39"/>
+      <stop offset="1" stop-color="#381c6f" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="moon" cx=".23" cy=".19" r=".89">
+      <stop stop-color="#fffbe5"/>
+      <stop offset=".16" stop-color="#ffcfbf"/>
+      <stop offset=".42" stop-color="#dd9fdc"/>
+      <stop offset=".72" stop-color="#7362bf"/>
+      <stop offset=".95" stop-color="#312461"/>
+      <stop offset="1" stop-color="#897cd2"/>
+    </radialGradient>
+    <radialGradient id="satellite" cx=".28" cy=".13" r=".85">
+      <stop stop-color="#f4f4ff"/>
+      <stop offset=".31" stop-color="#91cfff"/>
+      <stop offset=".65" stop-color="#6667d5"/>
+      <stop offset=".92" stop-color="#301f70"/>
+      <stop offset="1" stop-color="#8c8df0"/>
+    </radialGradient>
+    <clipPath id="disc"><circle r="81"/></clipPath>
+    <clipPath id="far"><path d="M-190-64H190V0H-190Z"/></clipPath>
+    <clipPath id="near"><path d="M-190 0H190V64H-190Z"/></clipPath>
+    <g id="ringPlane">
+      <path d="M-170 0a170 38 0 1 0 340 0 170 38 0 1 0-340 0M-108 0a108 24 0 1 0 216 0 108 24 0 1 0-216 0" fill-rule="evenodd" fill="url(#rings)" opacity=".24"/>
+      <path d="M-154 0a154 34.4 0 1 0 308 0 154 34.4 0 1 0-308 0M-128 0a128 28.6 0 1 0 256 0 128 28.6 0 1 0-256 0" fill-rule="evenodd" fill="url(#rings)" opacity=".84"/>
+      <g fill="none" stroke="url(#rings)">
+        <ellipse rx="108" ry="24.1" opacity=".5" stroke-width=".55"/>
+        <ellipse rx="118" ry="26.4" opacity=".88" stroke-width="1.25"/>
+        <ellipse rx="123" ry="27.5" opacity=".74" stroke-width=".6"/>
+        <ellipse rx="132" ry="29.5" stroke-width=".9"/>
+        <ellipse rx="144" ry="32.2" stroke-width="1.6"/>
+        <ellipse rx="156" ry="34.9" stroke-width=".8"/>
+        <ellipse rx="163" ry="36.4" stroke-width="1.45"/>
+        <ellipse rx="170" ry="38" stroke-width=".6"/>
+        <ellipse rx="177" ry="39.6" opacity=".62" stroke-width=".58"/>
+        <ellipse rx="184" ry="41.1" opacity=".85" stroke-dasharray=".7 4.7" stroke-width=".8"/>
+      </g>
+    </g>
+  </defs>
+
+  <path fill="url(#sky)" d="M0 0h1200v240H0z"/>
+  <ellipse fill="url(#haze)" cx="940" cy="102" rx="327" ry="192"/>
+  <g transform="rotate(-24 938 122)">
+    <ellipse fill="url(#ice)" cx="899" cy="136" rx="391" ry="56" opacity=".76"/>
+    <ellipse fill="url(#haze)" cx="922" cy="105" rx="357" ry="77"/>
+    <ellipse fill="url(#plume)" cx="900" cy="81" rx="272" ry="50" opacity=".75"/>
+    <ellipse fill="url(#ice)" cx="1155" cy="89" rx="134" ry="53"/>
+    <ellipse fill="url(#plume)" cx="789" cy="138" rx="134" ry="24" opacity=".63"/>
+    <ellipse fill="url(#ice)" cx="849" cy="122" rx="169" ry="17" opacity=".49"/>
+    <ellipse fill="url(#plume)" cx="1091" cy="117" rx="152" ry="24" opacity=".56"/>
+  </g>
+  <path d="M0 0h1200v240H0Z" fill="url(#dust)" opacity=".71"/>
+  <g fill="none" stroke="url(#drift)">
+    <path d="M311 239Q594 207 955-22M475 277Q774 96 1200 101" stroke-width=".7"/>
+    <path d="M504 7Q819 216 1228 230" stroke-width=".7" stroke-dasharray="3 6"/>
+    <path d="M608 250Q930 107 1251 118" stroke-width=".55"/>
+    <path d="M595 258C805 251 1120 150 1200-24" stroke-width=".8"/>
+    <path d="M655 252C830 245 1118 160 1206-14" stroke-width=".65" stroke-dasharray="1 4"/>
+  </g>
+  <path d="M0 0h1200v240H0Z" fill="url(#veil)"/>
+
+  <!-- Orbital meridians and instrument divisions. -->
+  <g transform="translate(975 120)" fill="none" stroke="#d6c9ff">
+    <circle r="105.5" opacity=".32" stroke-width=".75"/>
+    <circle r="110" opacity=".35" stroke-width="3.7" stroke-dasharray=".75 5.01"/>
+    <circle r="111" opacity=".73" stroke-width="7.7" stroke-dasharray=".9 28.16" transform="rotate(7.5)"/>
+    <circle r="137" opacity=".34" stroke-width=".6"/>
+    <circle r="158" opacity=".2" stroke-width=".65" stroke-dasharray="1.6 3.1"/>
+    <ellipse rx="218" ry="94" transform="rotate(18)" stroke-width=".7" opacity=".32"/>
+    <ellipse rx="228" ry="83" transform="rotate(-30)" stroke-width=".7" opacity=".48"/>
+    <ellipse rx="213" ry="65" transform="rotate(-19)" stroke-width=".65" opacity=".31"/>
+  </g>
+  <g stroke="#bfcaff" fill="none" stroke-width=".72" opacity=".65">
+    <path d="M620 151 687 133 714 89 757 110 786 82M714 89 703 53 731 34"/>
+    <path d="M1117 132 1157 114 1179 129 1194 85M1157 114 1140 96"/>
+    <path d="M699 224 743 196 763 203 807 181"/>
+  </g>
+  <g fill="#e7e6ff">
+    <circle cx="687" cy="133" r="1.8"/>
+    <circle cx="703" cy="53" r="1.5"/>
+    <circle cx="757" cy="110" r="1.4"/>
+    <circle cx="786" cy="82" r="1.4"/>
+    <circle cx="731" cy="34" r="2"/>
+    <circle cx="699" cy="224" r="1.1"/>
+    <circle cx="743" cy="196" r="1.4"/>
+    <circle cx="763" cy="203" r="1.1"/>
+    <circle cx="807" cy="181" r="1.3"/>
+    <circle cx="1117" cy="132" r="1.3"/>
+    <circle cx="1140" cy="96" r="1.5"/>
+    <circle cx="1179" cy="129" r="1.8"/>
+    <circle cx="1194" cy="85" r="1.4"/>
+  </g>
+  <use href="#fix" transform="translate(714 89)"/>
+  <use href="#fix" transform="translate(1157 114) scale(.8)"/>
+  <use href="#fix" transform="translate(1065 223) scale(.85)"/>
+  <use href="#fix" transform="translate(853 58) scale(.76)"/>
+  <use href="#star" transform="translate(813 30) scale(.8)"/>
+  <use href="#star" transform="translate(653 184) scale(.53)"/>
+  <use href="#star" transform="translate(1098 28) scale(.66)"/>
+  <use href="#star" transform="translate(786 148) scale(.52)"/>
+  <use href="#star" transform="translate(864 213) scale(.8)"/>
+  <use href="#star" transform="translate(1177 174) scale(.75)"/>
+  <path d="M722 149 830 102" stroke="url(#flame)" stroke-width="1.2"/>
+  <use href="#star" transform="translate(830 102) scale(.56)"/>
+
+  <!-- The equatorial plane passes behind the planet on its upper half. -->
+  <g transform="translate(975 120) rotate(-19)">
+    <circle cx="-26" cy="-37" r="136" fill="url(#plume)"/>
+    <circle cx="9" cy="20" r="126" fill="url(#ice)" opacity=".84"/>
+    <g clip-path="url(#far)">
+      <use href="#ringPlane"/>
+      <path d="M0-38A170 38 0 0 1 170 0H108A108 24 0 0 0 0-24Z" fill="url(#eclipse)"/>
+    </g>
+    <circle r="81" fill="url(#world)"/>
+    <g clip-path="url(#disc)" stroke-linecap="round">
+      <!-- Sheared wind bands, nested eddies and narrow cloud filaments. -->
+      <path fill="#ffebe0" opacity=".27" d="M-64-49Q-39-36-5-36T66-51L59-62Q34-47 3-48Q-39-48-61-60Z"/>
+      <path fill="#c83e7b" opacity=".56" d="M-72-43Q-56-32-29-29C-11-27-9-31 6-29S44-26 72-43L74-40C53-21 5-26-16-25S-65-33-72-39Z"/>
+      <path fill="#ffe2bb" opacity=".46" d="M-84-37C-54-16-23-22 9-19S60-25 80-34L83-26C59-17 40-14 19-13 1-12-11-17-23-15S-68-19-84-30Z"/>
+      <path fill="#b92e76" opacity=".58" d="M-84-25C-53-7-31-12-19-10S13-10 22-9Q51-9 85-21V-17C60-9 28-3 16-4S-7-3-18-6-53-4-85-20Z"/>
+      <path fill="#ffbf94" opacity=".66" d="M-83-17C-60-7-45-3-31-2S5-4 21-1Q47 0 84-13V-6C69 2 32 9 8 6-17 3-23 5-35 3S-61 3-84-10Z"/>
+      <path fill="#f8878e" opacity=".75" d="M-83 1Q-57 12-18 12C7 12 11 16 35 12L84 3V22C65 36 34 33 9 34S-65 31-84 15Z"/>
+      <path fill="#ef73b6" opacity=".62" d="M-77 29C-53 46-20 39-1 43Q42 47 81 31L70 48C39 58 9 56-4 54S-57 55-69 44Z"/>
+      <path fill="#ffa39f" opacity=".42" d="M-66 49Q-24 65-7 60C9 56 24 68 67 49L59 60C31 73 23 65 9 68Q-35 70-63 56Z"/>
+      <path fill="none" stroke="#ffe8b2" stroke-width="1.1" opacity=".63" d="M-55-60Q-12-35 48-60M-72-41C-55-29-29-23-15-25S28-19 54-30M-79-29C-59-12-30-14-16-14S28-6 67-22M-89-15C-68-4-43 6-19 3S26 12 73-3M-83 7Q-59 19-19 18T71 13M-73 32Q-41 48-5 46T64 41"/>
+      <path fill="none" stroke="#ffdeca" stroke-width=".65" opacity=".66" d="M-55-55Q-26-41 0-43T50-57M-61-50Q-29-34 29-42M-35-33Q-8-34 10-32T65-43M-75-35Q-41-19-11-22T80-36M-81-23Q-55-11-31-10M-73-12Q-47 0-31-1M-7-6Q41 1 70-12M-65 22Q-57 29-24 29M-72 35Q-53 49-31 48M-60 55Q-16 72 65 53"/>
+      <g transform="translate(-40 -17) rotate(9)">
+        <path fill="#ffdae0" opacity=".51" d="M-27-2C-15-1-12-6-3-6S8-1 17-1L27 1C16 4 13 2 5 4S-10 6-14 3Z"/>
+        <ellipse rx="11" ry="3.5" fill="#f48a76"/>
+        <path d="M-10 0C-6-4 12-3 8 .8S-5 3-5 1C-4-1 4-2 5 .1" fill="none" stroke="#ffe3ae" stroke-width=".9"/>
+      </g>
+      <path d="M-82 34Q-37 47 2 46T84 34" fill="none" stroke="#552268" stroke-width="11" opacity=".61"/>
+      <path d="M-82 37Q-20 59 83 37" fill="none" stroke="#58155e" stroke-width="2.2" opacity=".67"/>
+      <circle r="81" fill="url(#dusk)"/>
+      <circle r="81" fill="url(#day)"/>
+      <circle r="81" fill="url(#horizon)"/>
+    </g>
+    <circle r="81" stroke="url(#rim)" stroke-width="1.25" fill="none"/>
+    <g clip-path="url(#near)"><use href="#ringPlane"/></g>
+    <path d="M-156 0C-156 22-61 37 0 35" fill="none" stroke="#fff4cf" stroke-width="1.1" opacity=".87"/>
+    <use href="#star" transform="translate(-113 23.9) scale(.63)"/>
+    <use href="#star" transform="translate(135 -7.6) scale(.48)"/>
+  </g>
+  <g transform="translate(785 68)">
+    <circle r="26" fill="url(#ice)" opacity=".66"/>
+    <circle r="10.6" fill="url(#satellite)" stroke="#a6b7fa" stroke-width=".48"/>
+    <path d="M-9-2Q-6-9 3-9" fill="none" stroke="#eefaff" stroke-width=".7"/>
+  </g>
+  <g transform="translate(1137 183)">
+    <circle r="31" fill="url(#plume)" opacity=".46"/>
+    <circle r="13.8" fill="url(#moon)" stroke="#b9b1f8" stroke-width=".56"/>
+    <path d="M-12-3Q-9-13 2-13" fill="none" stroke="#fff5cb" stroke-width=".95"/>
+    <g fill="#573c9e" opacity=".34">
+      <ellipse cx="-4.5" cy="1" rx="2.7" ry="2.5"/>
+      <circle cx="2" cy="-5" r="1.5"/>
+      <circle cx="-1.2" cy="5.2" r=".95"/>
+      <circle cx="-8.2" cy="-2.6" r=".9"/>
+    </g>
+  </g>
+</svg>
