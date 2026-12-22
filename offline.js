@@ -204,6 +204,7 @@ const libraryStore=(()=>{
    keys.forEach(key=>store.delete(key))
   },keys)
  }
+ const slotCount=s=>(s.replace(mathTokens(),' ').match(/_{2,}|＿{2,}|[（(][\s　_＿]*[）)]/g)||[]).length;
  function question(q){
   const {number,qtype,content,correct_answer,score=0}=q;
   need(['单选题','多选题','填空题','简答题','分析题','判断题'].includes(qtype),'不支持此题型。');
@@ -222,7 +223,7 @@ const libraryStore=(()=>{
    need(filled.length>=2&&(!option_figures.length||filled.length===options.length),at+'选项不完整，纯图片选项需提供对应图片。')
   }
   const blank_count=qtype==='填空题'?splitAnswers(correct_answer).length:0;
-  const slots=qtype==='填空题'?(content.replace(mathTokens(),' ').match(/_{2,}|＿{2,}|[（(][\s　_＿]*[）)]/g)||[]).length:0;
+  const slots=qtype==='填空题'?slotCount(content):0;
   if(qtype==='填空题')need(blank_count&&blank_count<=80&&(!slots||slots===blank_count),'请检查填空题的空数。');
   need(!q.figure||!figures.length,at+'题干图请统一放入 figures，不要同时填写 figure。');
   // Preserve the exact legacy shape for duplicate detection, including re-imports using figures:[...].
@@ -286,6 +287,63 @@ const libraryStore=(()=>{
   });
   if(q.lesson!==undefined)item.lesson=lesson(q.lesson);
   return item
+ }
+ // Imported fields remain the identity for updates, duplicates and progress transfers.
+ // Only the views and the grader read these local corrections.
+ function effective(q){
+  if(!q?.localEdits)return q;
+  const item={...q,...q.localEdits};
+  if(q.localEdits.correct_answer!==undefined)delete item.answer_layout;
+  if(q.localEdits.lesson)item.lesson={...q.lesson,...q.localEdits.lesson};
+  return item
+ }
+ const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ function setEdits(base,changes){
+  need(changes&&typeof changes==='object'&&!Array.isArray(changes),'没有收到有效的修改。');
+  const patch={};
+  for(const [field,value] of Object.entries(changes)){
+   need(['content','options','correct_answer','explanation','points','lesson'].includes(field),'不能修改题号、题型、配图或资料索引。');
+   if(equal(value,base[field]))continue;
+   if(field==='options'){
+    need(Array.isArray(value)&&value.length===base.options.length,'请保留原选项的数量和顺序。');
+    patch.options=value.map((s,i)=>{
+     need(typeof s==='string'&&s.length<=80000&&
+      (!!s.trim()===!!base.options[i].trim()||base.option_figures?.[i]?.length),'请检查选项 '+String.fromCharCode(65+i)+' 的文字。');
+     return s
+    })
+   }else if(field==='points'){
+    need(base.points?.length&&Array.isArray(value)&&value.length===base.points.length,'请保留原有得分点数量。');
+    patch.points=value.map(v=>{need(str(v).trim(),'得分点不能为空。');return v})
+   }else if(field==='lesson'){
+    need(base.lesson&&value?.sections?.length===base.lesson.sections.length,'请保留知识点讲解的段落。');
+    const updated=lesson({title:value.title,sections:value.sections});
+    if(!equal(updated,{title:base.lesson.title,sections:base.lesson.sections}))patch.lesson=updated
+   }else{
+    need(typeof value==='string'&&value.length<=80000,'每项最多可输入 80000 个字符。');
+    need(field==='explanation'||value.trim(),field==='content'?'请填写题干。':'请填写参考答案。');
+    patch[field]=value
+   }
+  }
+  const q={...base,...patch};
+  if(q.blank_count){
+   const parts=splitAnswers(q.correct_answer);
+   need(parts.length===base.blank_count&&parts.every(s=>synonyms(s).some(t=>canonical(t))),'请为原题的每一空填写有效答案。');
+   const count=slotCount(q.content);
+   need(count===base.blank_count||!count&&!slotCount(base.content),'题干应保留 '+base.blank_count+' 个空，请用 ____ 标出。')
+  }else if(!isSubjective(q)&&(patch.options||patch.correct_answer!==undefined)){
+   const key=choiceKey(patch.correct_answer??base.correct_answer,patch.correct_answer!==undefined?q.options:base.options,q.qtype);
+   need(/^[A-O]+$/.test(key)&&(q.is_multi||key.length===1)&&new Set(key).size===key.length&&
+    [...key].every(c=>{const i=c.charCodeAt(0)-65;return q.options[i]?.trim()||q.option_figures?.[i]?.length}),'请选择有效的正确选项。');
+   // Some files use the complete option text as their key, which may itself be corrected.
+   if(choiceKey(base.correct_answer,q.options,q.qtype)===key)delete patch.correct_answer;
+   else patch.correct_answer=key
+  }
+  if(Object.keys(patch).length)base.localEdits=patch;
+  else delete base.localEdits;
+  return effective(base)
+ }
+ function samePrompt(q,snap){
+  return q&&q.content===snap?.content&&q.correct_answer===snap.correct_answer&&equal(q.options,snap.options)
  }
  // These group numbers live only for one overview. Never use them to match
  // backups or update a bank. Images are interned by exact content, not size.
@@ -463,7 +521,7 @@ const libraryStore=(()=>{
  function sameBank(s,qs){
   const material=JSON.stringify(qs);
   for(const bank of s.banks){
-   const old=s.questions.filter(q=>q.subject_id===bank.id).map(({id,subject_id,...rest})=>rest);
+   const old=s.questions.filter(q=>q.subject_id===bank.id).map(({id,subject_id,localEdits,...rest})=>rest);
    if(JSON.stringify(old)===material)return {id:bank.id,name:bank.name,count:qs.length,duplicate:true}
   }
  }
@@ -477,6 +535,10 @@ const libraryStore=(()=>{
   const oldById=new Map(from.items.map(q=>[q.id,q])),archived=new Map();
   for(const q of next){
    const old=oldById.get(q.id);
+   if(old?.localEdits){
+    try{setEdits(q,old.localEdits)}
+    catch{throw Error('第 '+old.number+' 题的本机修改和新版本不兼容。请先导出备份，再恢复该题原文，或将新版另存为新题库。')}
+   }
    if(old&&(q.qtype!==old.qtype||q.blank_count!==old.blank_count||q.content!==old.content||
     JSON.stringify(q.options)!==JSON.stringify(old.options)))archived.set(q.id,old)
   }
@@ -791,7 +853,9 @@ const libraryStore=(()=>{
   const bankIds=new Set(s.banks.map(b=>b.id));
   s.questions=list(raw.questions).map(q=>{
    need(q.subject_id===0||bankIds.has(q.subject_id));
-   return {id:unique(q.id),subject_id:q.subject_id,...question(q)}
+   const item={id:unique(q.id),subject_id:q.subject_id,...question(q)};
+   if(q.localEdits!==undefined)setEdits(item,q.localEdits);
+   return item
   });
   const qs=new Map(s.questions.map(q=>[q.id,q]));
   s.results=list(raw.results,1000000).map(r=>{
@@ -847,21 +911,36 @@ const libraryStore=(()=>{
     })}));
     case 'overview':{
      const group=practiceGroups();
-     return active.map(q=>({id:q.id,practiceGroup:group(q),bank:q.subject_id,number:q.number,type:q.qtype,scope:q.scope,tags:q.tags,
+     return active.map(effective).map(q=>({id:q.id,edited:!!q.localEdits,practiceGroup:group(q),bank:q.subject_id,number:q.number,type:q.qtype,scope:q.scope,tags:q.tags,
      score:q.score,blank_count:q.blank_count,paper:q.paper,description:q.description,topic:q.lesson?.title||'',...stats(q)}))
     }
     case 'sessions':{
      const x=find(s.sessions);
      return {...x,data:x.data.map(r=>{
-      const question=questions.get(r.qid),grade=r.done?evaluate(question,r.userAns):{};
+      const question=effective(questions.get(r.qid)),grade=r.done?evaluate(question,r.userAns):{};
       return {...r,question,archived:!question.subject_id,correctAns:grade.correct_answer,parts:grade.display_parts,flags:grade.blank_results}
      })}
     }
-    case 'questions':if(key)return find(s.questions);
-     return {items:new URLSearchParams(search).get('ids').split(',').map(k=>questions.get(+k)).filter(Boolean)};
-    case 'wrongbook':return active.filter(q=>stats(q).status==='wrong').map(q=>({...q,...stats(q),subject_name:find(s.banks,q.subject_id).name}))
+    case 'questions':if(key){
+     const q=find(s.questions);
+     if(act==='edit'){
+      need(q.subject_id,'历史存档题目不能修改。');
+      const {localEdits,...original}=q;
+      return {original,item:effective(q)}
+     }
+     return effective(q)
+    }
+     return {items:new URLSearchParams(search).get('ids').split(',').map(k=>effective(questions.get(+k))).filter(Boolean)};
+    case 'wrongbook':return active.filter(q=>stats(q).status==='wrong').map(q=>({...effective(q),...stats(q),subject_name:find(s.banks,q.subject_id).name}))
      .sort((a,b)=>b.at-a.at||b.last-a.last);
    }
+  }
+  if(kind==='questions'&&method==='PUT'){
+   const base=find(s.questions),snap=data.snapshot,now=effective(base);
+   need(base.subject_id&&snap?.id===id&&snap.subject_id===base.subject_id&&samePrompt(now,snap)&&
+    ['number','qtype','scope','description','explanation','points','lesson','localEdits','figure','figures','option_figures','explanation_figures'].every(k=>equal(now[k],snap[k])),
+    '这道题已经发生变化。请重新打开编辑器后再修改。');
+   return setEdits(base,data.changes)
   }
   if(kind==='submit-exam'&&method==='POST'){
    const examId=label(data.id);
@@ -869,8 +948,8 @@ const libraryStore=(()=>{
    const rows=list(data.rows,10000),at=num(data.submittedAt??Date.now(),0);
    need(rows.length,'试卷没有题目。');
    for(const row of rows){
-    const q=questions.get(row.question_id);
-    need(q?.subject_id&&q.content===row.snapshot?.content&&q.correct_answer===row.snapshot?.correct_answer,
+    const q=effective(questions.get(row.question_id));
+    need(q?.subject_id&&samePrompt(q,row.snapshot),
      '题库已变更，本次考试尚未写入。');
     need(typeof row.is_correct==='boolean','请先完成自评。');
     newResult(s,q.id,row.is_correct,row,{examId,at})
@@ -878,8 +957,8 @@ const libraryStore=(()=>{
    return {duplicate:false}
   }
   if(kind==='submit'){
-   const q=questions.get(data.question_id),snap=data.snapshot;
-   need(q&&q.content===snap.content&&q.correct_answer===snap.correct_answer,'题库已变更，请刷新页面。');
+   const q=effective(questions.get(data.question_id)),snap=data.snapshot;
+   need(samePrompt(q,snap),'题库已变更，请刷新页面。');
    const result=evaluate(q,data.user_answer);
    if(!q.subject_id)return {...result,archived:true};
    const record=newResult(s,q.id,result.is_correct,data);

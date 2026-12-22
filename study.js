@@ -247,7 +247,7 @@ async function dispatch(e){
 }
 document.addEventListener('click',dispatch);
 document.addEventListener('keydown',e=>{
- if(pop.open||document.querySelector('#reader[open],#courseBusy[open]'))return;
+ if(pop.open||document.querySelector('#reader[open],#courseBusy[open],#questionEditor[open]'))return;
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&screen!=='quiz'&&screen!=='exam'&&banks.length>0){e.preventDefault();eventMap.search();return}
  if(screen==='quiz')keyboard(e)
 });

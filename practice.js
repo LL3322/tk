@@ -61,7 +61,7 @@ function analysisHTML(q,r={},includePoints=true,controls=''){
  const points=includePoints&&isSubjective(q)&&r.done!==false&&r.checks?.length?pointChecklist(q,r,null):'';
  const split=String(r.explanation||q.explanation||'').split(/\n依据[　 ]*/);
  const why=split[0].split('\n');
- if(!q.lesson&&!q.explanation_figures?.length&&!hasMath(split[0])&&why.length>1&&why[0].length<70&&!/存疑|原卷|歧义/.test(why[0]))why.shift();
+ if(!q.localEdits?.explanation&&!q.lesson&&!q.explanation_figures?.length&&!hasMath(split[0])&&why.length>1&&why[0].length<70&&!/存疑|原卷|歧义/.test(why[0]))why.shift();
  const body=formatted?formattedAnswer(q):richText(answer);
  const pictures=formatted?'':pictureGroup(q.explanation_figures,'解析图');
  return `<div class="explain"><b>参考答案</b><div class="answerText">${body}</div>${controls}${points}${mapping}<div class="why">${richText(why.join('\n'))}</div>${pictures}${split[1]?`<small class="source">${ic('BookOpen',15)}${esc(split[1])}</small>`:''}</div>${lessonHTML(q)}`
@@ -452,7 +452,7 @@ function renderQuiz(keepPosition=false){
  <div class="quizgrid"><article class="card quiz"><div class="qline"><span class="seq"><b>${run.at+1}</b> / ${n}</span><span class="qtag">${esc(q.qtype)}</span><small>${esc(meta(q))}${q.score?'　'+q.score+' 分':''}</small><span class="grow"></span>${tool('flag',r.marked?'取消标记':'标记待复习','Flag',r.marked?'flagged':'')}</div>
  <div class="stem">${showStem(q)}${occurrenceBadge(r)}</div>${figure(q)}<div id="inputs">${questionInputs(q,r,seen)}</div>
  ${window.personalTools?.(q,seen)||''}
- ${seen?`<section class="feedback ${isStudy()?'read':r.isCorrect?'ok':'oops'}">${feedbackHTML(q,r)}</section>`:''}
+ ${seen?`<section class="feedback ${isStudy()?'read':r.isCorrect?'ok':'oops'}">${editNotice(q,isStudy()?null:r)}${feedbackHTML(q,r)}</section>`:''}
  <div class="quizfoot">${button('prev','上一题','ChevronLeft','outline',run.at===0?'disabled':'')}<span class="grow"></span>
  ${!seen?button('show','看答案',null,'muted link','aria-keyshortcuts="'+keys.show.replace('Ctrl','Control')+'" title="看答案 ('+keyTitle(keys.show)+')"'):''}
  ${seen?button('next',next+ic('ArrowRight'),null,'primary'):button('submit','提交答案',null,'primary','id="submit"')}</div></article>

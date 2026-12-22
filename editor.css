@@ -1,0 +1,64 @@
+/* The underlying search and quiz stay open while a question is corrected. */
+#questionEditor{width:min(668px,94vw);max-height:92dvh;overflow:hidden}
+#editForm{display:flex;flex-direction:column;max-height:92dvh}
+#editForm .pophead{flex:none;padding:13px 24px}
+#previewQuestion{min-height:41px;padding-inline:8px}
+.editBody{overflow:auto;overscroll-behavior:contain;padding:18px 24px 24px;scrollbar-gutter:stable;overflow-wrap:anywhere;scroll-padding-block:14px}
+.editContext{display:flex;flex-direction:column;border-left:3px solid var(--link);padding-left:12px;gap:2px;margin:0 0 18px}
+.editContext strong{font-size:15px;color:var(--ink)}
+.editField{display:grid;gap:7px;margin-top:14px;min-width:0}
+.editField>span,#editFields legend,.editAnswers>summary,.editLesson>summary{font-size:15px;font-weight:650;color:var(--ink)}
+.editField textarea{min-height:45px;line-height:1.65;font-size:16px;padding:9px 12px;border-radius:10px;field-sizing:content;max-height:40dvh;resize:vertical}
+#editStem,#editAnswer,#editExplanation{min-height:92px}
+#editFields fieldset{padding:0;border:0;margin:18px 0 0;min-width:0}
+#editFields legend{padding:0}
+#editFields legend small{margin-left:7px}
+.editOptions .editField{grid-template-columns:32px 1fr;align-items:start;gap:10px;margin-top:10px}
+.editOptions .editField>span{display:grid;place-items:center;width:32px;aspect-ratio:1;border-radius:9px;background:var(--tint);color:var(--link);margin-top:7px}
+.editAnswers,.editLesson{border-top:1px solid var(--edge);margin-top:20px}
+.editAnswers>summary,.editLesson>summary{display:flex;align-items:center;justify-content:space-between;list-style:none;cursor:pointer;padding:14px 0;min-height:50px}
+#editFields summary::-webkit-details-marker{display:none}
+#editFields details[open]>summary>.ico{transform:rotate(180deg)}
+#editFields .editKeys{display:flex;gap:9px;flex-wrap:wrap;margin-top:0}
+#editFields .editKeys legend{font-size:14px;margin-bottom:8px;color:var(--sub)}
+.editKeys label{position:relative;cursor:pointer}
+.editKeys input{position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.editKeys span{display:grid;place-items:center;width:46px;height:43px;font-weight:650;border:1px solid var(--line);border-radius:10px;color:var(--sub)}
+.editKeys input:checked+span{color:white;background:var(--blue);border-color:var(--blue)}
+.editKeys input:checked+span:before{content:'✓';position:absolute;right:4px;top:1px;font-size:10px}
+.editKeys input:focus-visible+span{outline:2px solid var(--link);outline-offset:3px}
+#editFields small:not(legend small){display:block;line-height:1.7}
+#editFields textarea:focus{border-color:var(--link);box-shadow:var(--ring);outline:0}
+.editInfo{margin-top:15px;background:var(--soft);border-radius:10px;padding:10px 13px}
+.editFoot{padding:13px 24px max(13px,env(safe-area-inset-bottom));border-top:1px solid var(--edge);background:var(--surface)}
+#editStatus:not(:empty){color:var(--link);font-size:14px;margin-bottom:9px}
+#editStatus.error{color:var(--red)}
+#editPreview{min-height:220px;line-height:1.8}
+#editPreview .stemsm{font-size:18px;font-weight:600;margin:0 0 12px}
+#editPreview .explain{margin-top:16px;padding-top:14px;border-top:1px solid var(--edge)}
+.editNotice{display:flex;gap:7px;align-items:flex-start;font-size:13px;line-height:1.6;color:var(--sub);margin:7px 0 12px}
+.editNotice .ico{flex:none;margin-top:3px;color:var(--link)}
+.btn.corrected:after{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.editedFilter:not([hidden]){display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--sub);font-size:14px;min-height:42px;margin-top:5px}
+#editedCount{color:var(--link)}
+@media(max-width:600px){
+ #editForm .pophead{padding:7px 14px}
+ .editBody{padding:12px 15px 16px;scrollbar-gutter:auto}
+ .editFoot{padding:10px 13px max(10px,env(safe-area-inset-bottom))}
+ .editFoot .actions{gap:7px}
+ .editFoot .btn{padding-inline:12px;font-size:14px}
+ .editFoot #resetQuestion{padding-inline:0;font-size:13px}
+ .editOptions .editField{gap:7px;grid-template-columns:28px 1fr}
+ .editOptions .editField>span{width:28px}
+ .editContext{margin-bottom:10px}
+ .editField{margin-top:11px}
+ .editField textarea{padding:9px 10px}
+ #editFields .editKeys{gap:6px}
+}
+@media(max-width:365px){.editFoot .btn{padding-inline:9px}#resetQuestion .ico{display:none}}
+@media(max-height:480px){
+ #editForm .pophead{padding-block:2px}
+ .editFoot{padding-block:6px}
+ .editContext{display:none}
+ .editBody{padding-block:5px}
+}

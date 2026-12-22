@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="./personal.css">
 <link rel="stylesheet" href="./books.css">
 <link rel="stylesheet" href="./themes.css">
+<link rel="stylesheet" href="./editor.css">
 <script src="./mobile.js"></script>
 <script defer src="./grading.js"></script>
 <script defer src="./offline.js"></script>
@@ -32,12 +33,14 @@
 <script defer src="./library.js"></script>
 <script defer src="./exam.js"></script>
 <script defer src="./personal.js"></script>
+<script defer src="./editor.js"></script>
 </head>
 <body>
 <input id="openFile" type="file" accept=".json,.zip,application/json,application/zip" hidden>
 <header id="top"></header>
 <main id="main" tabindex="-1"><div class="empty">正在读取本机题库…</div></main>
 <dialog id="pop" aria-labelledby="popTitle"></dialog>
+<dialog id="questionEditor" aria-labelledby="editorTitle"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>请启用浏览器 JavaScript 后打开练习。</noscript>
 </body>

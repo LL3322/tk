@@ -3,25 +3,32 @@ let recent=[],historyFilter='all',searchSeq=0,wrongSeq=0;
 const markName=(x)=>esc([x.scope,(x.description||'').split(' · ')[0]||'第 '+x.number+' 题',x.qtype].filter(Boolean).join('　'));
 const titleBlock=(heading,aux='')=>`<div class="pagehead"><h1>${esc(heading)}</h1><span class="grow"></span>${aux}</div>`;
 function solution(q,r){
- return `<div class="sol">${figure(q)}${reviewOptions(q,r?.order)}${r?'<div class="student">你的答案　'+richText(reviewAnswer(q,r)||'未作答')+'</div>':''}${analysisHTML(q,r)}</div>`
+ return `<div class="sol">${editNotice(q,r)}${figure(q)}${reviewOptions(q,r?.order)}${r?'<div class="student">你的答案　'+richText(reviewAnswer(q,r)||'未作答')+'</div>':''}${analysisHTML(q,r)}</div>`
 }
 function entry(q,r,buttons='',prefix=''){
- return `<details class="entry"><summary><div><small>${prefix}${markName(q)}${r?.copies?'　出现 '+r.copies+' 次':''}</small><div class="stemsm">${richText(q.content)}</div></div>${ic('ChevronDown',17)}</summary>${solution(q,r)}${buttons?'<div class="entryops">'+buttons+'</div>':''}</details>`
+ buttons+=editButton(q);
+ return `<details class="entry" data-question="${q.id}"><summary><div><small>${prefix}${markName(q)}${r?.copies?'　出现 '+r.copies+' 次':''}</small><div class="stemsm">${richText(q.content)}</div></div>${ic('ChevronDown',17)}</summary>${solution(q,r)}${buttons?'<div class="entryops">'+buttons+'</div>':''}</details>`
 }
 function fieldSearch(id,placeholder){return `<label class="search">${ic('Search')}<input type="search" id="${id}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}"></label>`}
 const contains=(q,t)=>[q.content,q.scope,q.tags,q.lesson?.title,meta(q),q.qtype,...(q.options||[])].join(' ').toLowerCase().includes(t.toLowerCase());
 async function search(){
  const seq=++searchSeq;
- modal('题目检索',fieldSearch('find','输入题干、考点或试卷年份')+'<div id="found"></div>','wide');
+ modal('题目检索',fieldSearch('find','输入题干、考点或试卷年份')+'<label class="editedFilter" hidden><input id="editedOnly" type="checkbox">仅看已修改的题目 <span id="editedCount"></span></label><div id="found"></div>','wide');
  const node=$('#find');node.focus();$('#found').textContent='正在读取题目…';
  const all=await fetchItems(bankItems());
  if(!node.isConnected||seq!==searchSeq)return;
+ const edited=$('#editedOnly');
  function paint(){
-  const curr=all.filter(q=>contains(q,node.value.trim()));
+  const n=all.filter(q=>q.localEdits).length;
+  edited.parentElement.hidden=!n;
+  if(!n)edited.checked=false;
+  $('#editedCount').textContent='（'+n+'）';
+  const curr=all.filter(q=>(!edited.checked||q.localEdits)&&contains(q,node.value.trim()));
   $('#found').innerHTML=`<div class="section-head"><small>当前题库匹配 ${curr.length} 题</small>${curr.length?button('searchPractice','练习这些题','Play','small link'):''}</div>`+curr.slice(0,80).map(q=>entry(q,undefined,button('single:'+q.id,'练习这道题','PenLine','small link'))).join('')+(curr.length>80?'<p>已列出前 80 题，可输入更多关键词。</p>':'');
   eventMap.searchPractice=()=>startQuiz(curr,'关键词练习 · '+curr.length+' 题','顺序')
  }
- node.oninput=paint;paint()
+ bindCorrections($('#found'),all,paint);
+ node.oninput=edited.onchange=paint;paint()
 }
 async function wrongBook(toggle=false){
  const seq=++wrongSeq;
@@ -58,6 +65,7 @@ async function wrongBook(toggle=false){
   $('#wrongList').innerHTML='<p class="muted">共 '+recent.length+' 题，点击题目查看解析</p>'+recent.map(q=>entry(q,undefined,
    button('memo:'+q.id,'笔记','NotebookText','link small')+button('single:'+q.id,'重练这道题','RotateCcw','link small')+button('removeWrong:'+q.id,'移出错题本','Check','link muted small'),'<em>错 '+q.wrong_count+' 次</em>　'+studyHub.wrongLabel(q)+'　'+esc(shortTitle(q.subject_name))+'　')).join('')
  }
+ bindCorrections($('#wrongList'),wrongs,filter);
  $$('.filters input,.filters select,#wrongOrder').forEach(el=>el.oninput=filter);filter()
 }
 function updateSessionSelection(){
@@ -106,7 +114,9 @@ function historyPage(){
 async function details(id){
  const detail=await api('sessions/'+id);
  const all=detail.data,miss=all.filter(r=>(r.done??!!r.correctAns)&&!r.isCorrect);
- modal(detail.name,`<div class="actions reviewops">${button('redoSession','全部重练','RotateCcw','primary small')}${miss.length?button('redoMiss','只练错题 '+miss.length,null,'outline small'):''}</div>`+all.map((r,i)=>entry(r.question,r,'','<em>'+((r.done??!!r.correctAns)?r.isCorrect?'答对':'答错':'未答')+'</em>　')).join(''),'wide');
+ modal(detail.name,`<div class="actions reviewops">${button('redoSession','全部重练','RotateCcw','primary small')}${miss.length?button('redoMiss','只练错题 '+miss.length,null,'outline small'):''}</div><div id="answerEntries"></div>`,'wide');
+ const paint=()=>$('#answerEntries').innerHTML=all.map(r=>entry(r.question,r,'','<em>'+((r.done??!!r.correctAns)?r.isCorrect?'答对':'答错':'未答')+'</em>　')).join('');
+ bindCorrections($('#answerEntries'),all,paint,true);paint();
  eventMap.redoSession=()=>retryRows(all,detail.name+' · 重练','重练');
  eventMap.redoMiss=()=>retryRows(miss,detail.name+' · 错题','重练')
 }

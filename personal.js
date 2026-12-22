@@ -415,7 +415,7 @@ const studyHub=(()=>{
   const a=item(q.id);
   return button('memo:'+q.id,a.note?'查看笔记':'记笔记','NotebookText','link small'+(a.note?'':' muted'))+
    button('favorite:'+q.id,a.folder?'已收藏':'收藏','Bookmark','link small'+(a.folder?' saved':' muted'))+
-   (seen?button('related:'+q.id,'练同类题','Waypoints','link small'):'')
+   (seen?button('related:'+q.id,'练同类题','Waypoints','link small'):'')+editButton(q)
  }
  window.personalTools=(q,seen)=>`<div class="personalTools" data-owner="${q.id}" data-seen="${seen}">${controls(q,seen)}</div>`;
  function saveItem(id,props){
@@ -481,6 +481,7 @@ const studyHub=(()=>{
   main.innerHTML=titleBlock('笔记收藏',back())+`<section class="card myNotes"><div class="filters">${fieldSearch('noteSearch','搜索笔记、题干、收藏夹')}<div id="folderSelect"></div></div><div id="noteActions" class="actions"></div><div id="noteList">读取中…</div></section>`;
   const input=$('#noteSearch');
   notesRows=await fetchItems(total.filter(q=>item(q.id).note||item(q.id).folder));
+  bindCorrections($('#noteList'),notesRows,drawNotes)
   if(!input.isConnected)return;
   input.oninput=()=>{limitNotes=25;drawNotes()};drawNotes()
  }
