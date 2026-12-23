@@ -709,14 +709,12 @@ html.reading,html.reading body{overflow:hidden}
 .movePanel textarea{display:block;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.5;font-size:16px;resize:vertical;min-height:95px;max-height:30dvh;margin-bottom:12px}
 .movePanel textarea[readonly]{background:var(--soft)}
 .movePanel .moveFull{width:100%;min-height:46px;font-size:15px}
-.moveFile{padding-bottom:16px;margin-bottom:14px;border-bottom:1px solid var(--edge)}
-.moveFile .moveFull+.moveFull{margin-top:8px}
-.movePanel .moveFile p{line-height:1.65;margin:9px 0 0;font-size:13px}
 .movePanel .moveBar{min-height:38px}
 .movePanel #progressText{min-height:68px}
 #movePages{margin-bottom:12px}
 #moveStatus{margin:10px 0;color:var(--link)}
-.moveAlternative{margin-top:14px;border-top:1px solid var(--edge);padding-top:8px}
+.moveCompat{display:flex;align-items:center;gap:6px;min-height:42px;cursor:pointer;font-size:13px}
+.moveCompat input{margin:0}
 @media(max-width:365px){
  .moveEntry{padding:12px}
  .moveOps .btn,.settings .saveOps .btn{padding-inline:6px}

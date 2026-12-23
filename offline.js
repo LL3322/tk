@@ -927,8 +927,8 @@ const libraryStore=(()=>{
      r.draft,r.userAns,r.record,r.seconds])])
   }
  }
- // Short codes identify the entire ordered question list once. The portable
- // file keeps the full v1 list for matching across revisions and reordering.
+ // Short codes identify the entire ordered question list once. Compatibility
+ // codes keep the full v1 list for matching across revisions and reordering.
  const catalogKey=questions=>progressDigest(JSON.stringify(questions.map(([,key,desc])=>[key,desc])));
  async function compactProgress({questions,...data}){
   const ids=questions.map(q=>q[0]);
@@ -940,7 +940,7 @@ const libraryStore=(()=>{
   const {catalog}=bundle;
   need(catalog&&Number.isSafeInteger(catalog.count)&&catalog.count>0&&catalog.count<=10000&&
    (Number.isSafeInteger(catalog.ids)||Array.isArray(catalog.ids)&&catalog.ids.length===catalog.count),
-   '短码里的题库信息有误，请改用进度文件。');
+   '短码里的题库信息有误，请在原浏览器重新复制。');
   const matches=[];
   let questions;
   for(const target of targets){
@@ -951,7 +951,7 @@ const libraryStore=(()=>{
    if(await catalogKey(rows)!==catalog.key)continue;
    matches.push(target);questions=rows
   }
-  need(matches.length,'短码需要两边使用同一版题库。请先导入对应题库，或从原浏览器导出进度文件，按题目匹配不同版本。');
+  need(matches.length,'短码需要两边使用同一版题库。请先导入对应题库，或在原浏览器勾选「使用兼容码」后重新复制。');
   return {data:{...bundle,version:1,questions},targets:matches}
  }
  function readProgress(bundle){
@@ -989,13 +989,13 @@ const libraryStore=(()=>{
   return {banks:[bank],questions,results,sessions}
  }
  async function mergeProgress(bundle,pick){
-  need(bundle?.format==='tk.progress'&&[1,2].includes(bundle.version),'请选择本网站生成的进度文件或进度码。');
+  need(bundle?.format==='tk.progress'&&[1,2].includes(bundle.version),'请粘贴本网站生成的进度码。');
   const prior=await transact(false,s=>s);
   const questions=await progressKeys(prior.questions.filter(q=>q.subject_id));
   const byDigest=state=>banksByContent(state,q=>q.key);
   let backup,targets=byDigest({...prior,questions});
   if(bundle.version===2)({data:bundle,targets}=await expandProgress(bundle,targets));
-  try{backup=readProgress(bundle)}catch{throw Error('进度中的记录格式异常，本机未改动。请在原浏览器重新导出进度。')}
+  try{backup=readProgress(bundle)}catch{throw Error('进度中的记录格式异常，本机未改动。请在原浏览器重新复制进度。')}
   const plans=candidates(byDigest(backup),targets);
   for(const row of plans)row.unmatchedDone=row.from.done.size-row.done;
   return applyMerge(prior,backup,plans,pick,false)
