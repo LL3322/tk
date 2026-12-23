@@ -876,7 +876,7 @@ const libraryStore=(()=>{
   if(!choice)return;
   if(choice==='restore')return allowRestore?'restore':undefined;
   need(plans.includes(choice.plan));
-  return protectedChange(allowRestore?'合并备份':'合并进度码',(s,store,loadProfile)=>{
+  return protectedChange(allowRestore?'合并备份':'合并进度',(s,store,loadProfile)=>{
    unchanged(s,prior);
    const result=mergeRecords(s,backup,choice.plan,choice);
    loadProfile(backup.profile,'merge',Object.fromEntries(choice.plan.pairs));
@@ -890,17 +890,17 @@ const libraryStore=(()=>{
  }
  // A progress transfer carries no question material. Use the file merge's exact
  // identity rules, including the source label needed to disambiguate repeats.
- async function progressKeys(questions){
+ async function progressDigest(text){
   need(globalThis.crypto?.subtle,'当前浏览器不支持生成题目标识，请用 HTTPS 地址打开题库。');
-  const encoder=new TextEncoder(),rows=[];
-  async function digest(text){
-   const bytes=await crypto.subtle.digest('SHA-256',encoder.encode(text));
-   return btoa(String.fromCharCode(...new Uint8Array(bytes,0,16))).slice(0,22)
-  }
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+  return btoa(String.fromCharCode(...new Uint8Array(bytes,0,16))).slice(0,22)
+ }
+ async function progressKeys(questions){
+  const rows=[];
   // Limit outstanding work to one question. A single image can be several MB.
   for(const q of questions){
-   const key=await digest(matchKey(q));
-   const description=q.description?await digest(JSON.stringify(q.description)):'';
+   const key=await progressDigest(matchKey(q));
+   const description=q.description?await progressDigest(JSON.stringify(q.description)):'';
    rows.push({id:q.id,subject_id:q.subject_id,key,description})
   }
   return rows
@@ -926,6 +926,33 @@ const libraryStore=(()=>{
     x.data.map(r=>[r.qid,(r.done?1:0)|(r.marked?2:0)|(r.isCorrect?4:0)|(r.manual?8:0),
      r.draft,r.userAns,r.record,r.seconds])])
   }
+ }
+ // Short codes identify the entire ordered question list once. The portable
+ // file keeps the full v1 list for matching across revisions and reordering.
+ const catalogKey=questions=>progressDigest(JSON.stringify(questions.map(([,key,desc])=>[key,desc])));
+ async function compactProgress({questions,...data}){
+  const ids=questions.map(q=>q[0]);
+  const catalog={count:ids.length,key:await catalogKey(questions),
+   ids:ids.every((id,i)=>id===ids[0]+i)?ids[0]:ids};
+  return {...data,version:2,catalog}
+ }
+ async function expandProgress(bundle,targets){
+  const {catalog}=bundle;
+  need(catalog&&Number.isSafeInteger(catalog.count)&&catalog.count>0&&catalog.count<=10000&&
+   (Number.isSafeInteger(catalog.ids)||Array.isArray(catalog.ids)&&catalog.ids.length===catalog.count),
+   '短码里的题库信息有误，请改用进度文件。');
+  const matches=[];
+  let questions;
+  for(const target of targets){
+   if(target.items.length!==catalog.count)continue;
+   const rows=target.items.map(({key,description},i)=>[
+    Array.isArray(catalog.ids)?catalog.ids[i]:catalog.ids+i,key,description
+   ]);
+   if(await catalogKey(rows)!==catalog.key)continue;
+   matches.push(target);questions=rows
+  }
+  need(matches.length,'短码需要两边使用同一版题库。请先导入对应题库，或从原浏览器导出进度文件，按题目匹配不同版本。');
+  return {data:{...bundle,version:1,questions},targets:matches}
  }
  function readProgress(bundle){
   const used=new Set([1]),qids=new Set(),records=new Map();
@@ -962,13 +989,14 @@ const libraryStore=(()=>{
   return {banks:[bank],questions,results,sessions}
  }
  async function mergeProgress(bundle,pick){
-  need(bundle?.format==='tk.progress'&&bundle.version===1,'请粘贴题库生成的进度码。');
-  let backup;
-  try{backup=readProgress(bundle)}catch{throw Error('进度码不完整或内容异常，请重新复制。')}
+  need(bundle?.format==='tk.progress'&&[1,2].includes(bundle.version),'请选择本网站生成的进度文件或进度码。');
   const prior=await transact(false,s=>s);
   const questions=await progressKeys(prior.questions.filter(q=>q.subject_id));
   const byDigest=state=>banksByContent(state,q=>q.key);
-  const plans=candidates(byDigest(backup),byDigest({...prior,questions}));
+  let backup,targets=byDigest({...prior,questions});
+  if(bundle.version===2)({data:bundle,targets}=await expandProgress(bundle,targets));
+  try{backup=readProgress(bundle)}catch{throw Error('进度中的记录格式异常，本机未改动。请在原浏览器重新导出进度。')}
+  const plans=candidates(byDigest(backup),targets);
   for(const row of plans)row.unmatchedDone=row.from.done.size-row.done;
   return applyMerge(prior,backup,plans,pick,false)
  }
@@ -1213,7 +1241,7 @@ const libraryStore=(()=>{
   throw Error('操作未完成，请刷新后重试。')
  }
  return {
-  readCourse,removeCourse,exportProgress,mergeProgress,mastery,undo,undoInfo,installCourse,repairScores,
+  readCourse,removeCourse,exportProgress,compactProgress,mergeProgress,mastery,undo,undoInfo,installCourse,repairScores,
   api:(path,method='GET',data)=>{
    if(method==='DELETE'&&/^subjects\/(?:batch|\d+)$/.test(path)){
     const ids=path==='subjects/batch'?list(data.ids):[+path.split('/')[1]];
