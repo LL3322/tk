@@ -21,14 +21,38 @@ function choiceKey(text,options,type){
   if(['FALSE','错误','错','×','B'].includes(s))return 'B';
  }
  const letters=s.replace(/[\s.,、;|，；]+/g,'');
- if(/^[A-O]+$/.test(letters)&&[...letters].every(c=>c.charCodeAt(0)-65<(options.length||15)))return [...letters].sort().join('');
- const i=options.findIndex(v=>s&&[v.trim(),v.trim().replace(/^[A-O][.、]\s*/,'')].some(x=>x.toUpperCase()===s));
- if(i>=0)return String.fromCharCode(65+i);
- return /^([A-O])(?:[.、\s]|$)/.exec(s)?.[1]||s
+ if(/^[A-O]+$/.test(letters)&&[...letters].every(c=>c.charCodeAt(0)-65<options.length)&&
+    (type.includes('多选')||letters.length===1)&&new Set(letters).size===letters.length)return [...letters].sort().join('');
+ // A leading letter in a sentence is not an answer. Accept a full option
+ // only if its text identifies one option unambiguously.
+ let match='';
+ for(const [i,v] of options.entries()){
+  const letter=String.fromCharCode(65+i),raw=v.trim().normalize('NFKC').toUpperCase();
+  const body=raw[0]===letter?raw.replace(/^[A-O][.、]\s*/,''):raw;
+  if(!s||s!==raw&&s!==body&&!(s[0]===letter&&s.replace(/^[A-O][.、]\s*/,'')===body))continue;
+  if(match)return '';
+  match=letter
+ }
+ return match
 }
 function isSubjective(q){return /简答|分析/.test(q.qtype)}
-// The input stays a choice. Its reference is prose, never an answer key.
-function isSelfGradedChoice(q){return q?.self_grade===true}
+function validChoiceLetters(q,key){
+ return /^[A-O]{1,15}$/.test(key)&&new Set(key).size===key.length&&
+  (q.qtype==='多选题'||key.length===1)&&[...key].every(c=>{
+   const i=c.charCodeAt(0)-65;
+   return q.options?.[i]?.trim()||q.option_figures?.[i]?.length
+  })
+}
+// Older importers discarded self_grade but retained the label and reference.
+// Never compare a submitted letter with prose, even in an unlabelled bank.
+function labeledSelfGrade(q){
+ return /^(单选|多选|判断)题$/.test(q?.qtype)&&/(?:^|·)\s*自评\s*(?:·|$)/.test(q.description||'')
+}
+function isSelfGradedChoice(q){
+ if(q?.self_grade===true||labeledSelfGrade(q))return true;
+ if(!/^(单选|多选|判断)题$/.test(q?.qtype))return false;
+ return !validChoiceLetters(q,choiceKey(q.correct_answer||'',q.options||[],q.qtype))
+}
 function answerPoints(q){
  if(!isSubjective(q))return [];
  const given=Array.isArray(q.points)?q.points.filter(p=>typeof p==='string'&&p.trim()):[];

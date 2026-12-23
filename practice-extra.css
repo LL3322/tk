@@ -21,6 +21,10 @@ button.pointItem:hover{border-color:var(--link)}
 .scoreReview{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--tint);color:var(--link);font-size:14px;line-height:1.55;padding:9px 12px;border-radius:12px;flex-basis:100%}
 .scoreReview .btn{flex:none;color:var(--link);background:var(--surface)}
 main>.scoreReview{margin-bottom:14px}
+.legacyRating .popbody[tabindex="-1"]:focus{outline:none}
+.legacyRating .stemsm{font-size:16px;margin:5px 0 12px}
+.legacyRating .foot{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--edge);padding:12px 0;margin-top:12px}
+.legacyRating .foot .btn{flex:1}
 .gradeCompare{margin:12px 0;list-style:none;padding:0;overflow:auto;max-height:40dvh}
 .gradeCompare li{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:14px;padding:10px 2px;line-height:1.5;border-bottom:1px solid var(--edge)}
 .gradeCompare span{font-variant-numeric:tabular-nums;color:var(--good);overflow-wrap:anywhere}

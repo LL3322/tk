@@ -35,7 +35,11 @@ function humanAnswer(q,key,parts){
 function reviewAnswer(q,r){
  if(!r?.userAns)return '未作答';
  if(isText(q))return isSubjective(q)?r.userAns:r.userAns.split('|||').join('、');
- return humanAnswer(q,displayChoice(q,r.userAns,r.order))
+ const shown=humanAnswer(q,displayChoice(q,r.userAns,r.order));
+ if(isSelfGradedChoice(q)&&r.order?.some((n,i)=>n!==i)){
+  return shown+'（原题 '+humanAnswer(q,displayChoice(q,r.userAns))+'）'
+ }
+ return shown
 }
 function formattedAnswer(q){
  let offset=0,index=0,block='',html='';
@@ -470,6 +474,8 @@ function feedbackHTML(q,r){
  if(isSubjective(q))return subjectiveFeedback(q,r);
  const submitted=!isStudy()&&!isText(q)?'<div class="submittedChoice">你的答案 <strong>'+esc(reviewAnswer(q,r))+'</strong></div>':'';
  if(r.awaitingReview)return '<div class="verdict" role="status"><strong>待自评 · 请对照解析判断对错</strong></div>'+submitted+analysisHTML(q,r);
+ if(r.legacyReview)return '<div class="verdict"><strong>旧版自动判分，待复核</strong><span class="grow"></span>'+
+  button('reviewChoices:'+run.id+':'+run.at,'重新自评',null,'small outline')+'</div>'+submitted+analysisHTML(q,r);
  const status=r.isCorrect?'回答正确':r.userAns||r.manual?'回答有误':'未作答，已记错';
  const verdict=isStudy()?'':`<div class="verdict">${ic(r.isCorrect?'CheckCircle2':'CircleX')}<strong>${status}${r.manual?'（自评）':''}</strong><span class="grow"></span>${selfGradeButton(r)}</div>`;
  return verdict+submitted+analysisHTML(q,r)
@@ -481,7 +487,7 @@ function renderQuiz(keepPosition=false){
  const firstMiss=run.rows.findIndex(a=>!a.done);
  const keys=quizKeys(),enterKey=keyTitle(keys.enter);
  const inputHint=isText(q)?(q.blank_count?'Tab 切换输入框　 Enter 切换或提交':'Enter 换行'):choiceShortcutHint(q)+'　 '+enterKey+' 提交';
- const acceptHint=seen&&!isStudy()?'　 '+keyTitle(keys.accept)+' '+selfGradeLabel(r):'';
+ const acceptHint=seen&&!isStudy()?'　 '+keyTitle(keys.accept)+' '+(r.legacyReview?'重新自评':selfGradeLabel(r)):'';
  const reviewButtons=r.awaitingReview?button('decide:wrong','我答错了',null,'outline')+
   button('decide:correct','我答对了',null,'primary','aria-keyshortcuts="'+esc(keys.accept.replace('Ctrl','Control'))+'"'):'';
  const shortcuts=r.awaitingReview?esc(acceptHint):seen?enterKey+' 继续'+esc(acceptHint):inputHint+'　 '+keyTitle(keys.show)+' 看答案';
@@ -494,7 +500,7 @@ function renderQuiz(keepPosition=false){
  <div class="stem">${showStem(q)}${occurrenceBadge(r)}</div>${figure(q)}<div id="inputs">${questionInputs(q,r,seen)}</div>
  ${window.personalTools?.(q,seen)||''}
  ${!seen&&isSelfGradedChoice(q)?'<div class="orderNotice">本题提交后查看解析，由你自评对错。</div>':''}
- ${seen?`<section class="feedback ${isStudy()||r.awaitingReview?'read':r.isCorrect?'ok':'oops'}">${editNotice(q,isStudy()?null:r)}${feedbackHTML(q,r)}</section>`:''}
+ ${seen?`<section class="feedback ${isStudy()||r.awaitingReview||r.legacyReview?'read':r.isCorrect?'ok':'oops'}">${editNotice(q,isStudy()?null:r)}${feedbackHTML(q,r)}</section>`:''}
  <div class="quizfoot">${r.awaitingReview?'':button('prev','上一题','ChevronLeft','outline',run.at===0?'disabled':'')}<span class="grow"></span>
  ${!seen?'<span id="pickedLetters" aria-live="polite"></span>'+button('show','看答案',null,'muted link','aria-keyshortcuts="'+keys.show.replace('Ctrl','Control')+'" title="看答案 ('+keyTitle(keys.show)+')"'):''}
  ${r.awaitingReview?reviewButtons:seen?button('next',next+ic('ArrowRight'),null,'primary'):button('submit','提交答案',null,'primary','id="submit"')}</div></article>
@@ -708,8 +714,8 @@ function keyChord(e){
  return (e.ctrlKey?'Ctrl+':'')+(e.shiftKey?'Shift+':'')+key
 }
 // Only fire on a fresh press. A submitted, read-only answer can still have focus.
-function selfGradeKey(e,toggle){
- if(e.defaultPrevented||keyChord(e)!==quizKeys().accept||$('dialog[open]'))return;
+function selfGradeKey(e,toggle,dialog=null){
+ if(e.defaultPrevented||keyChord(e)!==quizKeys().accept||$('dialog[open]')!==dialog)return;
  if(e.target.closest('input,textarea,select,[contenteditable]')&&!e.target.matches('#inputs .blank[readonly]'))return;
  if(!e.ctrlKey&&['Enter',' '].includes(e.key)&&e.target.closest('button,a,summary'))return;
  e.preventDefault();
@@ -738,6 +744,7 @@ function keyboard(e){
   const r=rowNow();
   if(locked||isStudy()||!r.done&&!r.awaitingReview)return;
   return selfGradeKey(e,()=>{
+   if(r.legacyReview)return $('.verdict [data-do^="reviewChoices:"]',main)?.click();
    const action=r.awaitingReview?(e.target.closest('[data-do="decide:wrong"]')?'decide:wrong':'decide:correct'):'correct';
    $('[data-do="'+action+'"]',main)?.click()
   })

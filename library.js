@@ -80,11 +80,51 @@ function selectSessions(value){
  updateSessionSelection()
 }
 function scoreReviewBar(session){
- const count=session?.scoreReview?.length;
- if(!count)return '';
- return '<div class="scoreReview"><span>'+count+' 题作答与参考答案一致，原记录为答错</span>'+
-  button('reviewScores:'+session.id,'核对判分','ListChecks','small outline')+'</div>'
+ const count=session?.scoreReview?.length,legacy=session?.choiceReview?.length;
+ const auto=count?'<div class="scoreReview"><span>'+count+' 题作答与参考答案一致，原记录为答错</span>'+
+  button('reviewScores:'+session.id,'核对判分','ListChecks','small outline')+'</div>':'';
+ return auto+(legacy?'<div class="scoreReview"><span>'+legacy+' 道自评题曾由旧版自动判分，成绩暂按原记录显示</span>'+
+  button('reviewChoices:'+session.id,'重新自评','ListChecks','small outline')+'</div>':'')
 }
+async function reviewChoices(id,index){
+ const current=screen==='quiz'&&run?.id===id;
+ if(current){
+  if(locked)return;
+  await (saveDirty?syncSave():pending);if(saveDirty)return
+ }
+ await refresh();
+ const rows=sessions.find(s=>s.id===id)?.choiceReview||[];
+ const target=rows.find(r=>r.index===(index??(current?run.at:-1)))||(index===undefined?rows[0]:null);
+ if(!target){
+  if(pop.open)pop.close();
+  if(current)await resume(id);else historyPage();
+  return tell('这条记录已更新，请重新核对。')
+ }
+ const r=(await api('sessions/'+id)).data[target.index],q=r?.question;
+ if(!r?.legacyReview||r.record!==target.record||r.userAns!==target.answer)return tell('答卷已变化，请重新打开练习记录。');
+ const keys=quizKeys();
+ modal('重新自评 · 练习第 '+(target.index+1)+' 题',
+  '<p>旧版自动判为'+(target.right?'答对':'答错')+'。请对照解析确认，关闭窗口会保留原成绩。</p>'+
+  '<small>题库第 '+q.number+' 题　'+markName(q)+'</small><div class="stemsm">'+showStem(q)+'</div>'+solution(q,r)+
+  '<small>确认后同步更新成绩和错题本。可在设置里撤销最近一次自评，会替换上一次撤销记录。</small>'+
+  '<div class="foot">'+button('rateLegacy:wrong','我答错了',null,'outline')+
+   button('rateLegacy:right','我答对了',null,'primary','aria-keyshortcuts="'+esc(keys.accept.replace('Ctrl','Control'))+'"')+'</div>','wide legacyRating');
+ const actions=$$('[data-do^="rateLegacy:"]',pop);
+ const body=$('.popbody',pop);
+ pop.scrollTop=0;body.tabIndex=-1;body.focus({preventScroll:true});
+ body.onkeydown=e=>selfGradeKey(e,()=>actions[e.target.closest('[data-do="rateLegacy:wrong"]')?0:1].click(),pop);
+ for(const btn of actions)btn.onclick=async()=>{
+  if(btn.disabled)return;
+  actions.forEach(b=>b.disabled=true);
+  try{
+   await libraryStore.rateLegacyChoice(id,target,q,btn.dataset.do==='rateLegacy:right');
+   pop.close();await refresh();
+   if(current)await resume(id);else historyPage();
+   tell('已更新本题自评'+(rows.length>1?'，还有 '+(rows.length-1)+' 题待核对。':'。'))
+  }catch(e){actions.forEach(b=>b.disabled=false);tell(e.message)}
+ }
+}
+eventMap.reviewChoices=(id,index)=>reviewChoices(+id,index===undefined?undefined:+index);
 async function reviewScores(id){
  const current=screen==='quiz'&&run?.id===id;
  if(current){
@@ -150,7 +190,9 @@ async function details(id){
  const detail=await api('sessions/'+id);
  const all=detail.data,miss=all.filter(r=>(r.done??!!r.correctAns)&&!r.isCorrect);
  modal(detail.name,`<div class="actions reviewops">${button('redoSession','全部重练','RotateCcw','primary small')}${miss.length?button('redoMiss','只练错题 '+miss.length,null,'outline small'):''}</div><div id="answerEntries"></div>`,'wide');
- const paint=()=>$('#answerEntries').innerHTML=all.map(r=>entry(r.question,r,'','<em>'+((r.done??!!r.correctAns)?r.isCorrect?'答对':'答错':r.awaitingReview?'待自评':'未答')+'</em>　')).join('');
+ const paint=()=>$('#answerEntries').innerHTML=all.map((r,i)=>entry(r.question,r,
+  r.legacyReview?button('reviewChoices:'+id+':'+i,'重新自评','ListChecks','small outline'):'',
+  '<em>'+(r.legacyReview?'旧版自动判分，待复核':(r.done??!!r.correctAns)?r.isCorrect?'答对':'答错':r.awaitingReview?'待自评':'未答')+'</em>　')).join('');
  bindCorrections($('#answerEntries'),all,paint,true);paint();
  eventMap.redoSession=()=>retryRows(all,detail.name+' · 重练','重练');
  eventMap.redoMiss=()=>retryRows(miss,detail.name+' · 错题','重练')

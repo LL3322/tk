@@ -34,6 +34,9 @@ const libraryStore=(()=>{
    req.onsuccess=()=>{
     try{
      const state=req.result||fresh();
+     // Recover self-assessment labels lost on import by an older offline shell.
+     // The first normal write persists them along with the existing question IDs.
+     for(const q of state.questions)if(q.self_grade===undefined&&labeledSelfGrade(q))q.self_grade=true;
      value=fn(state,store,extra.map(r=>r.result),books?books.result:[]);
      if(write)store.put(state,'v1')
     }catch(e){reject(e);tx.abort()}
@@ -328,8 +331,8 @@ const libraryStore=(()=>{
    explanation:str(q.explanation),options,figure,blank_count,is_multi:qtype==='多选题'};
   if(q.self_grade!==undefined){
    need(typeof q.self_grade==='boolean'&&(!q.self_grade||['单选题','多选题','判断题'].includes(qtype)),at+'选项自评设置无效。');
-   if(q.self_grade)item.self_grade=true
   }
+  if(q.self_grade||labeledSelfGrade(item))item.self_grade=true;
   // Keep migration metadata separate from the displayed and graded fields.
   if(q.blank_groups!==undefined){
    need(qtype==='填空题',at+'换序组仅用于填空题。');
@@ -440,10 +443,9 @@ const libraryStore=(()=>{
    need(parts.length===base.blank_count&&parts.every(s=>synonyms(s).some(t=>canonical(t))),'请为原题的每一空填写有效答案。');
    const count=slotCount(q.content);
    need(count===base.blank_count||!count&&!slotCount(base.content),'题干应保留 '+base.blank_count+' 个空，请用 ____ 标出。')
-  }else if(!isSubjective(q)&&!isSelfGradedChoice(q)&&(patch.options||patch.correct_answer!==undefined)){
+  }else if(!isSubjective(q)&&!isSelfGradedChoice(base)&&(patch.options||patch.correct_answer!==undefined)){
    const key=choiceKey(patch.correct_answer??base.correct_answer,patch.correct_answer!==undefined?q.options:base.options,q.qtype);
-   need(/^[A-O]+$/.test(key)&&(q.is_multi||key.length===1)&&new Set(key).size===key.length&&
-    [...key].every(c=>{const i=c.charCodeAt(0)-65;return q.options[i]?.trim()||q.option_figures?.[i]?.length}),'请选择有效的正确选项。');
+   need(validChoiceLetters(q,key),'请选择有效的正确选项。');
    // Some files use the complete option text as their key, which may itself be corrected.
    if(choiceKey(base.correct_answer,q.options,q.qtype)===key)delete patch.correct_answer;
    else patch.correct_answer=key
@@ -1061,49 +1063,66 @@ const libraryStore=(()=>{
  // draft alone isn't proof of submission. Never regrade a local edit or self-rating.
  function scoreReviews(s){
   const questions=new Map(s.questions.map(q=>[q.id,q]));
-  const failed=new Map(),linked=new Set(),reviews=new Map();
+  const attempts=new Map(),linked=new Set(),reviews=new Map();
   for(const r of s.results){
-   if(!r.right&&!r.examId&&!r.historyOnly&&!r.removed)failed.set(r.id,r)
+   if(!r.examId&&!r.historyOnly&&!r.removed)attempts.set(r.id,r)
   }
-  if(!failed.size)return reviews;
+  if(!attempts.size)return reviews;
   for(const x of s.sessions)for(const row of x.data){
-   if(!failed.has(row.record))continue;
-   if(linked.has(row.record))failed.delete(row.record);
+   if(!attempts.has(row.record))continue;
+   if(linked.has(row.record))attempts.delete(row.record);
    else linked.add(row.record)
   }
   for(const x of s.sessions){
-   const rows=[];
+   const scoreReview=[],choiceReview=[];
    x.data.forEach((row,i)=>{
-    const record=failed.get(row.record);
-    if(!record||record.qid!==row.qid||!row.done||row.isCorrect||row.manual||!row.userAns)return;
+    const record=attempts.get(row.record);
+    if(!record||record.qid!==row.qid||!row.done||row.isCorrect!==!!record.right||row.manual||!row.userAns)return;
     const q=questions.get(row.qid);
-    if(!q?.subject_id||q.previous_version||q.localEdits||isSelfGradedChoice(q)||!['单选题','多选题','判断题'].includes(q.qtype))return;
+    if(!q?.subject_id||q.localEdits||!['单选题','多选题','判断题'].includes(q.qtype))return;
     const picked=row.userAns.toUpperCase();
-    if(!/^[A-O]{1,15}$/.test(picked)||new Set(picked).size!==picked.length||
-     (!q.is_multi&&picked.length!==1)||[...picked].some(c=>{
-      const j=c.charCodeAt(0)-65;return !q.options[j]?.trim()&&!q.option_figures?.[j]?.length
-     }))return;
+    if(!validChoiceLetters(q,picked))return;
     if(row.order&&orderedChoices(q,row.order)!==row.order)return;
+    if(isSelfGradedChoice(q)){
+     // A legacy auto-grade can be wrong in either direction. Only the
+     // learner can replace it. Keep this separate from exact-key repairs.
+     choiceReview.push({index:i,record:row.record,qid:q.id,answer:row.userAns,order:row.order,right:row.isCorrect});
+     return
+    }
+    if(row.isCorrect||q.previous_version)return;
     const grade=gradeSubmission(q,picked);
     if(!grade.is_correct)return;
     const shown=displayChoice(q,picked,row.order);
     const reference=displayChoice(q,grade.correct_answer,row.order);
     if(shown!==reference)return;
-    rows.push({index:i,record:row.record,qid:q.id,answer:row.userAns,shown,reference})
+    scoreReview.push({index:i,record:row.record,qid:q.id,answer:row.userAns,shown,reference})
    });
-   if(rows.length)reviews.set(x.id,rows)
+   if(scoreReview.length||choiceReview.length)reviews.set(x.id,{
+    ...(scoreReview.length?{scoreReview}:{}),...(choiceReview.length?{choiceReview}:{})
+   })
   }
   return reviews
  }
  function repairScores(id,preview){
   return protectedChange('修正练习判分',s=>{
-   const rows=scoreReviews(s).get(id);
+   const rows=scoreReviews(s).get(id)?.scoreReview;
    need(rows?.length&&equal(rows,preview),'答卷已变化，请重新打开练习记录核对。');
    const x=s.sessions.find(x=>x.id===id),ids=new Set(rows.map(r=>r.record));
    for(const r of rows)x.data[r.index].isCorrect=true;
    for(const r of s.results)if(ids.has(r.id))r.right=true;
    x.correct_count=x.data.filter(r=>r.done&&r.isCorrect).length;
    return rows.length
+  })
+ }
+ function rateLegacyChoice(id,preview,snapshot,right){
+  return protectedChange('重新自评练习题',s=>{
+   const match=scoreReviews(s).get(id)?.choiceReview?.find(r=>r.record===preview.record);
+   const q=s.questions.find(q=>q.id===preview.qid);
+   need(match&&equal(match,preview)&&equal(q,snapshot)&&typeof right==='boolean','题目或答卷已变化，请重新打开练习记录核对。');
+   const x=s.sessions.find(x=>x.id===id),row=x.data[match.index];
+   row.manual=true;row.isCorrect=right;
+   s.results.find(r=>r.id===match.record).right=right;
+   x.correct_count=x.data.filter(r=>r.done&&r.isCorrect).length
   })
  }
  function validateBackup(bundle){
@@ -1164,7 +1183,7 @@ const libraryStore=(()=>{
    }
    if(revised.size)for(const q of s.questions)if(!q.subject_id)subjects.set(q.id,revised.get(matchKey(q))||0);
    const reviews=scoreReviews(s);
-   return s.sessions.map(({data,...info})=>({...info,...(reviews.has(info.id)?{scoreReview:reviews.get(info.id)}:{}),
+   return s.sessions.map(({data,...info})=>({...info,...reviews.get(info.id),
     bankIds:[...new Set(data.map(row=>subjects.get(row.qid)))]}))
   }
   const questions=new Map(s.questions.map(q=>[q.id,q]));
@@ -1187,9 +1206,10 @@ const libraryStore=(()=>{
     }
     case 'sessions':{
      const x=find(s.sessions);
+     const legacy=new Set(scoreReviews(s).get(id)?.choiceReview?.map(row=>row.record));
      return {...x,data:x.data.map(r=>{
       const question=effective(questions.get(r.qid)),grade=r.done?gradeSubmission(question,r.userAns):{};
-      return {...r,question,archived:!question.subject_id,correctAns:grade.correct_answer,parts:grade.display_parts,flags:grade.blank_results}
+      return {...r,question,legacyReview:legacy.has(r.record),archived:!question.subject_id,correctAns:grade.correct_answer,parts:grade.display_parts,flags:grade.blank_results}
      })}
     }
     case 'questions':if(key){
@@ -1294,7 +1314,7 @@ const libraryStore=(()=>{
   throw Error('操作未完成，请刷新后重试。')
  }
  return {
-  readCourse,removeCourse,exportProgress,compactProgress,mergeProgress,mastery,undo,undoInfo,installCourse,repairScores,
+  readCourse,removeCourse,exportProgress,compactProgress,mergeProgress,mastery,undo,undoInfo,installCourse,repairScores,rateLegacyChoice,
   api:(path,method='GET',data)=>{
    if(method==='DELETE'&&/^subjects\/(?:batch|\d+)$/.test(path)){
     const ids=path==='subjects/batch'?list(data.ids):[+path.split('/')[1]];
