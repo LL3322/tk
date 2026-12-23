@@ -152,7 +152,7 @@
   <aside class="card exAside"><label class="flex" for="exMinutes">${ic('Timer')}<strong>限时</strong><span class="grow"></span><input id="exMinutes" inputmode="numeric" type="number" min="0" max="720" required value="${config.nuclear?120:30}"> 分钟</label>
   <p class="exNotes">填 0 不限时。关页后继续计时，到时自动交卷。</p>
   <div id="exTotal" aria-live="polite"></div><div id="exIssues" role="status"></div>${button('exStart','开始考试','Play','primary launch')}
-  <p class="exNotes">答题时自动保存，交卷后统一批改。填空按答对的空数计分，多选须全对。简答和分析题交卷后逐项自评。未答题计零分，未得满分的题记入错题本。</p></aside></div>`);
+  <p class="exNotes">答题时自动保存，交卷后统一批改。填空按答对的空数计分，多选须全对。简答和分析题逐项自评，有争议的选择题和判断题对照解析自评对错。未答题计零分，未得满分的题记入错题本。</p></aside></div>`);
   for(const input of $$('.exPlan input'))input.oninput=validate;
   validate()
  }
@@ -316,8 +316,16 @@
  });
  document.addEventListener('visibilitychange',()=>{if($('#exInputs'))tick()});
  document.addEventListener('keydown',e=>{
-  if(screen!=='exam'||!$('#exInputs')||e.repeat||e.isComposing||e.altKey||e.metaKey||$('dialog[open]'))return;
-  if(e.target.matches('input,textarea'))return;
+  if(screen!=='exam'||!current||e.isComposing||e.altKey||e.metaKey||$('dialog[open]'))return;
+  if(e.target.closest('input,textarea,select,[contenteditable]'))return;
+  if($('#exVerdict')){
+   if(keyChord(e)===quizKeys().accept){
+    e.preventDefault();
+    if(!e.repeat)judgeChoice(current.rows[current.at].checks[0]!==true)
+   }
+   return
+  }
+  if(!$('#exInputs')||e.repeat)return;
   const q=qs[current.at],action=customAction(e,q);
   if(action==='enter'&&e.target.closest('button,a,summary'))return;
   if(['next','prev','enter'].includes(action)){e.preventDefault();move(current.at+(action==='prev'?-1:1))}
@@ -340,10 +348,16 @@
   }
  }
  function userAnswer(r){return r.draft.join(isBlank(r.type)?'|||':'')}
+ const needsReview=q=>isSubjective(q)||isSelfGradedChoice(q);
+ // An empty checklist is pending. Only an explicit [false] is a rejected answer.
+ const pendingChoice=(r,i)=>filled(r)&&isSelfGradedChoice(qs[i])&&r.checks.length!==1;
  function grade(){
   for(const [i,r] of current.rows.entries()){
    const q=qs[i];
-   if(isSubjective(q)){
+   if(isSelfGradedChoice(q)){
+    r.right=filled(r)&&r.checks[0]===true;
+    r.got=r.right?r.max:0
+   }else if(isSubjective(q)){
     r.right=filled(r)&&r.checks.length>0&&r.checks.every(Boolean);
     r.got=filled(r)?Math.round(pointScore(q,r.checks,r.max/100)*100):0
    }else{
@@ -359,27 +373,58 @@
   for(const dialog of $$('dialog[open]'))dialog.close();
   track();current.end=current.stamp;
   grade();
-  const first=current.rows.findIndex((r,i)=>isSubjective(qs[i])&&filled(r));
+  const first=current.rows.findIndex((r,i)=>needsReview(qs[i])&&filled(r));
   current.at=Math.max(0,first);
   save();mark()
  }
- function markingRows(){return current.rows.map((r,i)=>isSubjective(qs[i])&&filled(r)?i:-1).filter(n=>n>=0)}
+ function markingRows(){return current.rows.map((r,i)=>needsReview(qs[i])&&filled(r)?i:-1).filter(n=>n>=0)}
+ function verdictButtons(r){
+  const key=quizKeys().accept;
+  const action=(right,label)=>button('exJudge:'+(right?'yes':'no'),label,null,
+   r.checks[0]===right?'primary':'outline','aria-pressed="'+(r.checks[0]===right)+'"');
+  return `<div class="exNotes">对照解析自评，按 ${esc(keyTitle(key))} 可切换对错。</div>
+  <div class="actions" id="exVerdict" role="group" aria-label="自评对错" aria-keyshortcuts="${esc(key.replace('Ctrl','Control'))}">
+   ${action(true,'我答对了')}${action(false,'我答错了')}
+  </div>`
+ }
+ function credit(r){
+  return pendingChoice(r,current.at)?'待自评':score(r.got)+' / '+score(r.max)+' 分'
+ }
+ function judgeChoice(right){
+  if(busy||!current?.end||!$('#exVerdict'))return;
+  const r=current.rows[current.at];
+  if(!filled(r)||!isSelfGradedChoice(qs[current.at]))return;
+  r.checks=[right];grade();save();
+  for(const btn of $$('#exVerdict button')){
+   const selected=(btn.dataset.do==='exJudge:yes')===right;
+   btn.classList.toggle('primary',selected);btn.classList.toggle('outline',!selected);
+   btn.setAttribute('aria-pressed',String(selected))
+  }
+  $('#exCredit').textContent=credit(r);
+  $('#exAdvance').disabled=false
+ }
  function mark(){
   const list=markingRows();
   if(!list.length)return commit();
   if(!list.includes(current.at))current.at=list[0];
   const {at,rows}=current,index=list.indexOf(at),r=rows[at],q=qs[at];
   grade();
-  const auto=sum(rows,(x)=>x.checks.length?0:x.got);
-  page('exam',`<div class="pagehead"><h1>主观题自评</h1><span class="grow"></span>${button('exSaveMark','稍后继续',null,'outline small')}</div>
-  <div class="exGrading"><div class="exMarkInfo">${current.end>=expiry(current)?'时间已到，已自动交卷':'已交卷'}。客观题得 ${score(auto)} 分。请勾选自己答到的要点，未勾选的要点计零分，完成自评后记入学习记录。</div>
+  const auto=rows.reduce((n,x,i)=>n+(needsReview(qs[i])?0:x.got),0);
+  const choice=isSelfGradedChoice(q),answer={...r,userAns:userAnswer(r)};
+  const heading=choice?q.qtype+'自评':'主观题自评';
+  const hint=choice?'请根据解析判断自己的答案是否正确。':'请勾选自己答到的要点，未勾选的要点计零分。';
+  const advance='id="exAdvance"'+(pendingChoice(r,at)?' disabled':'');
+  page('exam',`<div class="pagehead"><h1>${heading}</h1><span class="grow"></span>${button('exSaveMark','稍后继续',null,'outline small')}</div>
+  <div class="exGrading"><div class="exMarkInfo">${current.end>=expiry(current)?'时间已到，已自动交卷':'已交卷'}。自动评分部分得 ${score(auto)} 分。${hint}完成自评后记入学习记录。</div>
   <article class="card quiz"><div class="qline"><span class="qtag">${q.qtype}</span><b>第 ${at+1} 题</b><span class="grow"></span><span class="muted">自评 ${index+1} / ${list.length}</span></div>
   <div class="stem">${showStem(q)}</div>${figure(q)}
-  <div class="exYours"><b>我的答案</b><div>${richText(userAnswer(r))}</div></div>
-  <div id="exPoints">${pointChecklist({...q,score:r.max/100},r,'exPoint')}</div>
-  <div class="feedback">${analysisHTML(q,r,false)}</div>
-  <div class="quizfoot">${button('exGrade:'+(index-1),'上一题',null,'outline',index?'':'disabled')}<span class="grow"></span><b id="exCredit">${score(r.got)} / ${score(r.max)} 分</b>
-   ${index===list.length-1?button('exCommit','完成自评',null,'primary'):button('exGrade:'+(index+1),'下一题',null,'primary')}</div>
+  ${choice?'<div class="exOptions">'+reviewOptions(q,r.order)+'</div>':''}
+  <div class="exYours"><b>我的答案</b><div>${richText(reviewAnswer(q,answer))}</div></div>
+  ${choice?'':'<div id="exPoints">'+pointChecklist({...q,score:r.max/100},r,'exPoint')+'</div>'}
+  <div class="feedback">${analysisHTML(q,answer,false)}</div>
+  ${choice?verdictButtons(r):''}
+  <div class="quizfoot">${button('exGrade:'+(index-1),'上一题',null,'outline',index?'':'disabled')}<span class="grow"></span><b id="exCredit" aria-live="polite">${credit(r)}</b>
+   ${index===list.length-1?button('exCommit','完成自评',null,'primary',advance):button('exGrade:'+(index+1),'下一题',null,'primary',advance)}</div>
   </article></div>`)
  }
  function check(i){
@@ -393,6 +438,10 @@
 
  async function commit(){
   if(busy||!current?.end)return;
+  const pending=current.rows.findIndex(pendingChoice);
+  if(pending>=0){
+   current.at=pending;save();mark();tell('请先对这道题自评对错。');return
+  }
   busy=true;const paper=current;
   try{
    grade();
@@ -442,7 +491,7 @@
   <h3>逐题复盘</h3><div class="actions">${actions}</div>${missing?'<p class="exNotes">部分原题已移除，相关题目仅能查看作答和得分。</p>':''}</section>
   <aside class="card exAside"><h2>${title(p)}</h2><small>${date(p.end)} ${p.end>=expiry(p)?'自动交卷':'交卷'}</small>
   <div class="exResult"><strong>${score(got)}</strong> / ${score(max)} 分</div><p>共 ${num} 题　用时 ${duration(p.end-p.start)}</p>
-  <p class="exNotes">全对 ${counts(r=>r.right)} 题，部分得分 ${partial} 题，零分 ${num-counts(r=>r.right)-partial} 题。${rows.some(r=>r.checks.length)?'主观题分数包含自评。':''}</p>
+  <p class="exNotes">全对 ${counts(r=>r.right)} 题，部分得分 ${partial} 题，零分 ${num-counts(r=>r.right)-partial} 题。${rows.some(r=>r.checks.length)?'总分包含自评得分。':''}</p>
   ${button('exams','再组一卷','RotateCcw','outline full')}${button('reload','回到首页','House','link full')}</aside></div>`)
  }
  function inspect(index){
@@ -462,7 +511,7 @@
   <div class="quizgrid"><article class="card quiz"><div class="qline"><b>第 ${at+1} 题</b><span class="qtag">${r.type}</span><span class="grow"></span>
    <strong class="${r.right?'exHit':'exMiss'}">${score(r.got)} / ${score(r.max)} 分</strong></div>
    ${q?`<div class="stem">${showStem(q)}</div>${figure(q)}<div class="exOptions">${reviewOptions(q,r.order)}</div>`:'<p class="exNotes">原题已移除。</p>'}
-   <div class="exYours"><b>我的答案</b><div>${body}</div></div>
+   <div class="exYours"><b>我的答案</b><div>${body}</div>${q&&isSelfGradedChoice(q)&&filled(r)&&r.checks.length===1?'<b>自评'+(r.right?'正确':'错误')+'</b>':''}</div>
    ${q?`<div class="feedback">${analysisHTML({...q,score:r.max/100},data)}</div><small>${esc(meta(q))}</small>`:''}
    <div class="quizfoot">${button('exLook:'+(pos-1),'上一题','ChevronLeft','outline',pos===0?'disabled':'')}<span class="grow"></span>
     ${last?button('exReport','返回成绩',null,'primary'):button('exLook:'+(pos+1),'下一题'+ic('ArrowRight'),null,'primary')}</div>
@@ -479,7 +528,12 @@
    const items=await fetchItems(paper.rows);
    const byId=new Map(items.map(q=>[q.id,q]));
    const list=paper.rows.map(r=>{
-    const q=byId.get(r.id);
+    let q=byId.get(r.id);
+    // Old exams retain their original answer layout and point checklist.
+    if(q&&r.type==='分析题'&&isSelfGradedChoice(q)){
+     const old=q.review_previous||q.previous_version;
+     if(old?.qtype===r.type)q={...old,id:q.id,subject_id:q.subject_id}
+    }
     return q&&q.qtype===r.type&&(!isBlank(r.type)||r.units===q.blank_count)&&
      (isText(q)?r.draft.length===r.units:r.order.length===q.options.length)?q:null
    });
@@ -487,7 +541,12 @@
     configure();tell('试卷中的题目已被移除或变更，请恢复原备份或放弃此卷。');return
    }
    if(!id)for(const [i,q] of list.entries()){
-    const r=paper.rows[i],points=answerPoints(q);
+    const r=paper.rows[i];
+    if(isSelfGradedChoice(q)){
+     if(!paper.end||!filled(r)||r.checks.length!==1)r.checks=[];
+     continue
+    }
+    const points=answerPoints(q);
     if(r.checks.length!==points.length)r.checks=points.map(()=>false)
    }
    current=paper;qs=list
@@ -516,7 +575,7 @@
   exams:()=>screen==='home'&&read().draft?openPaper():configure(),exTemplate:v=>configure(v==='1'),exStart:start,exResume:()=>openPaper(),exDiscard:discard,
   exSheet:()=>{if(editable()){modal('模拟考试',answerSheet());scrollSheet(pop)}},
   exLeave:leave,exJump:i=>move(+i),exFlag:flag,exSelect:select,exSave:save,exFinish:finish,
-  exPoint:i=>check(+i),exGrade:i=>{current.at=markingRows()[+i];save();mark()},
+  exPoint:i=>check(+i),exJudge:v=>judgeChoice(v==='yes'),exGrade:i=>{current.at=markingRows()[+i];save();mark()},
   exSaveMark:()=>{if(save())location.assign('./')},exCommit:commit,exHistory:records,exResult:openPaper,
   exReview:key=>{review=current.rows.map((r,i)=>filters[key](r)?i:-1).filter(i=>i>=0);inspect(0)},
   exLook:i=>inspect(+i),exReport:report

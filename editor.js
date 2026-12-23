@@ -6,7 +6,7 @@ function editButton(q){
 }
 function editNotice(q,r){
  if(!q.localEdits){
-  if(r?.done&&r.userAns&&!r.manual&&!isSubjective(q)&&gradeSubmission(q,r.userAns).is_correct!==r.isCorrect)
+  if(r?.done&&r.userAns&&!r.manual&&!isSubjective(q)&&!isSelfGradedChoice(q)&&gradeSubmission(q,r.userAns).is_correct!==r.isCorrect)
    return '<div class="editNotice">当前参考答案与当时的判分不一致，历史成绩未改动。</div>';
   return ''
  }
@@ -58,6 +58,7 @@ async function showCorrection(q){
  const field=(name,value,attrs,rows=2,max=80000)=>`<label class="editField"><span>${esc(name)}</span><textarea rows="${rows}" maxlength="${max}" ${attrs}>${esc(value)}</textarea></label>`;
  const norm=s=>String(s??'').replace(/\r\n?/g,'\n');
  function keyFields(q){
+  if(isSelfGradedChoice(q))return field('自评参考答案',q.correct_answer,'id="editAnswer"',4);
   if(q.blank_count)return `<small>每空单独填写，同一空的多种正确写法用 ~ 隔开。${esc(blankOrderHint(q)||'')}</small>`+
    splitAnswers(q.correct_answer).map((s,i)=>field('第 '+(i+1)+' 空',s,'data-edit-blank="'+i+'"',1)).join('');
   if(isSubjective(q))return field('参考答案',q.correct_answer,'id="editAnswer"',4)+
@@ -82,7 +83,7 @@ async function showCorrection(q){
    ${field('解析',q.explanation,'id="editExplanation"',3)}
    ${pictureGroup(q.explanation_figures,'解析图')}
    ${!isText(q)||q.option_explanations?`<details class="editLesson"><summary>逐项解析${ic('ChevronDown',17)}</summary>
-    <small>${isText(q)?'请保留题干中的原选项标注。':'按原题顺序填写理由，系统自动标注应选或不选。'}修改题目后，请同步检查理由。</small>
+    <small>${isText(q)?'请保留题干中的原选项标注。':isSelfGradedChoice(q)?'按原选项顺序说明不同判断条件。':'按原题顺序填写理由，系统自动标注应选或不选。'}修改题目后，请同步检查理由。</small>
     ${(isText(q)?q.option_explanations:q.options).map((s,i)=>field(isText(q)?'第 '+(i+1)+' 条':letter(i)+' · '+(choiceText(s,i)||'选项图'),q.option_explanations?.[i]||'','data-edit-reason="'+i+'"',2,6000)).join('')}
     <small>请填全每一项。原题没有逐项解析时，也可以全部留空。</small></details>`:''}
    ${lesson?`<details class="editLesson"><summary>知识点讲解${ic('ChevronDown',17)}</summary>
@@ -90,7 +91,7 @@ async function showCorrection(q){
     ${lesson.sections.map(([h,t],i)=>field('小标题 '+(i+1),h,'data-edit-heading="'+i+'"',1)+field('讲解 '+(i+1),t,'data-edit-text="'+i+'"',3)).join('')}
     <small>原教材和课件的页码链接保持不变。</small></details>`:''}
    </details>
-   <small class="editInfo">只改本机这道题，原文件不变。新作答按修改后的答案判分，历史成绩保留。导出完整备份可带走修改。</small>`
+   <small class="editInfo">只改本机这道题，原文件不变。${isSelfGradedChoice(q)?'修改后仍由你自评':'新作答按修改后的答案判分'}，历史成绩保留。导出完整备份可带走修改。</small>`
  }
  function collect(base){
   const changes={};
@@ -105,8 +106,11 @@ async function showCorrection(q){
   if(!isText(base)){
    const options=base.options.map((s,i)=>get('[data-edit-option="'+i+'"]')?.value??s);
    if(options.some((s,i)=>s!==norm(base.options[i])))changes.options=options;
-   const key=all('[data-edit-key]:checked').map(x=>x.value).join('');
-   if(key!==choiceKey(base.correct_answer,base.options,base.qtype))changes.correct_answer=key
+   if(isSelfGradedChoice(base))take('correct_answer',get('#editAnswer').value);
+   else{
+    const key=all('[data-edit-key]:checked').map(x=>x.value).join('');
+    if(key!==choiceKey(base.correct_answer,base.options,base.qtype))changes.correct_answer=key
+   }
   }else if(base.blank_count){
    const parts=all('[data-edit-blank]').map(x=>x.value.trim());
    const old=splitAnswers(base.correct_answer);
@@ -132,7 +136,7 @@ async function showCorrection(q){
   const q={...base,...changes,localEdits:changes};
   if(changes.lesson)q.lesson={...base.lesson,...changes.lesson};
   if(changes.correct_answer!==undefined)delete q.answer_layout;
-  const key=isText(q)?q.correct_answer:choiceKey(q.correct_answer,q.options,q.qtype);
+  const key=isText(q)||isSelfGradedChoice(q)?q.correct_answer:choiceKey(q.correct_answer,q.options,q.qtype);
   return `<div class="stemsm">${showStem(q)}</div>${figure(q)}${reviewOptions(q)}
    ${reveal?analysisHTML(q,{correctAns:key}):'<small>答案已折叠。返回编辑并展开「答案与解析」即可一起预览。</small>'}`
  }
@@ -140,7 +144,7 @@ async function showCorrection(q){
   if(dialog.open||screen==='exam'||screen==='quiz'&&locked)return;
   const path='questions/'+Number(id),{original,item}=await api(path+'/edit');
   if(dialog.open||screen==='exam'||screen==='quiz'&&locked)return;
-  const reveal=screen!=='quiz'||rowNow().done||isStudy();
+  const reveal=screen!=='quiz'||rowNow().done||rowNow().awaitingReview||isStudy();
   dialog.innerHTML=`<form id="editForm">
    <div class="pophead"><h2 id="editorTitle">编辑题目</h2>
     <button type="button" class="btn link small" id="previewQuestion">预览</button></div>

@@ -54,8 +54,8 @@ function formattedAnswer(q){
 }
 function optionAnalysis(q,r){
  if(!q.option_explanations?.length)return '';
- const keyed=!isText(q);
- const key=keyed?choiceKey(r.correctAns||q.correct_answer,q.options,q.qtype):'';
+ const keyed=!isText(q),self=isSelfGradedChoice(q);
+ const key=keyed&&!self?choiceKey(r.correctAns||q.correct_answer,q.options,q.qtype):'';
  const given=keyed&&r.userAns&&!r.manual?choiceKey(r.userAns,q.options,q.qtype):'';
  const edits=q.localEdits;
  const notice=(edits?.options||edits?.content||edits?.correct_answer)&&!edits.option_explanations?
@@ -63,11 +63,12 @@ function optionAnalysis(q,r){
  const rows=keyed?orderedChoices(q,r.order).map((i,pos)=>{
   if(!hasChoice(q,i))return '';
   const source=String.fromCharCode(65+i),letter=String.fromCharCode(65+pos);
-  const include=key.includes(source),miss=given&&given.includes(source)!==include;
+  const include=key.includes(source),miss=!self&&given&&given.includes(source)!==include;
+  const status=self?(r.userAns?.includes(source)?'已选':''):include?'应选':'不选';
   const hint=miss?'<span class="choiceMistake">'+(include?'漏选':'误选')+'</span>':'';
   const label=choiceText(q.options[i],i)||'见选项图';
   return `<li class="choiceReason${include?' shouldPick':''}">
-   <div class="reasonHeading"><span class="reasonLetter">${letter}</span><span class="reasonLabel">${include?'应选':'不选'}</span>${hint}<strong>${richText(label)}</strong></div>
+   <div class="reasonHeading"><span class="reasonLetter">${letter}</span>${status?'<span class="reasonLabel">'+status+'</span>':''}${hint}<strong>${richText(label)}</strong></div>
    <div class="reasonText">${richText(q.option_explanations[i])}</div></li>`
  }).join(''):q.option_explanations.map(s=>'<li class="choiceReason">'+richText(s)+'</li>').join('');
  return '<section class="choiceReasons"><h4>逐项解析</h4>'+notice+'<ol>'+rows+'</ol></section>'
@@ -76,7 +77,7 @@ function analysisHTML(q,r={},includePoints=true,controls=''){
  r=r||{};
  const formatted=q.answer_layout?.length>0;
  const key=r.correctAns||q.correct_answer||'';
- const answer=humanAnswer(q,isText(q)?key:displayChoice(q,key,r.order),r.parts);
+ const answer=isSelfGradedChoice(q)?key:humanAnswer(q,isText(q)?key:displayChoice(q,key,r.order),r.parts);
  const reasons=optionAnalysis(q,r);
  const note=reasons?'逐项解析按本次顺序显示，原卷标注沿用原编号。':'解析沿用原题编号。';
  const mapping=r.order?.some((v,i)=>v!==i)?'<div class="orderNotice">'+note+'原题 → 本次　'+orderedChoices(q,r.order).map((_,i)=>{
@@ -233,11 +234,12 @@ function choiceText(text,index){
 function choiceItem(q,i,chosen,key,seen,position=i){
  if(!hasChoice(q,i))return '';
  const original=String.fromCharCode(65+i),letter=String.fromCharCode(65+position);
- const sel=chosen.includes(original),right=seen&&key.includes(original);
- const mark=seen?(right?'hit':sel?'miss':''):sel?'picked':'';
+ const graded=seen&&!isSelfGradedChoice(q);
+ const sel=chosen.includes(original),right=graded&&key.includes(original);
+ const mark=graded?(right?'hit':sel?'miss':''):sel?'picked':'';
  const text=choiceText(q.options[i],i);
  const photos=pictureGroup(q.option_figures?.[i],letter+' 选项图');
- const icon=right?(sel?ic('Check'):'<span class="choiceExpected">应选</span>'):seen&&sel?ic('X'):sel?ic('CircleCheck'):'';
+ const icon=right?(sel?ic('Check'):'<span class="choiceExpected">应选</span>'):graded&&sel?ic('X'):sel?ic('CircleCheck'):'';
  const control=`<button type="button" class="optionbtn ${mark}" data-do="select:${letter}" aria-pressed="${sel}" ${seen?'disabled':''}${text?'':' aria-label="选择 '+letter+'"'}>
   <span class="letter ${q.is_multi?'multi':''}">${letter}</span>${text?'<span class="choiceCopy">'+richText(text)+'</span>':''}${icon}</button>`;
  // Keep the preview buttons separate from the answer button, even after answers are locked.
@@ -347,6 +349,7 @@ function startQuiz(qs,name,mode,old=null,occurrences=null){
  run={id:old?.id||null,at:Math.min(old?.current_index||0,qs.length-1),mode,name,started:Date.now(),elapsed:old?.data[0]?.seconds||0,rows:qs.map((q,i)=>{
  const src=old?.data[i]||{},info=occurrences?.[i];
  const row={question:q,done:src.done??!!src.correctAns,marked:false,isCorrect:false,userAns:'',draft:isText(q)?Array(blanks(q)).fill(''):[],...src};
+ if(row.done||!isSelfGradedChoice(q)||mode==='背题')delete row.awaitingReview;
  if(info?.copies){row.copies=info.copies;if(info.sources)row.sources=info.sources}
  // A legacy session without order always used the original options.
  if(q.options?.length)row.order=old?orderedChoices(q,src.order):choiceOrder(q);
@@ -402,7 +405,8 @@ function jump(i){
 function sheet(){
  return `<div class="section-head"><h2>答题卡</h2><span class="subtle">${countDone()} / ${run.rows.length}</span></div>${pctbar(countDone(),run.rows.length)}
  <div class="key">${[['right',isStudy()?'已看':'答对'],...isStudy()?[]:[['bad','答错']],['marked','标记']].map(([c,l])=>'<span><i class="'+c+'"></i>'+l+'</span>').join('')}</div>
- <div class="squares">${run.rows.map((r,i)=>`<button class="box ${r.done?(r.isCorrect||isStudy()?'right':'bad'):''} ${r.marked?'marked':''} ${run.at===i?'current':''}" data-do="jump:${i}" aria-label="第 ${i+1} 题${r.marked?'，已标记':''}">${i+1}</button>`).join('')}</div>
+ ${run.rows.some(r=>r.awaitingReview)?'<small>带下划线的题目待自评</small>':''}
+ <div class="squares">${run.rows.map((r,i)=>`<button class="box ${r.done?(r.isCorrect||isStudy()?'right':'bad'):r.awaitingReview?'awaiting':''} ${r.marked?'marked':''} ${run.at===i?'current':''}" data-do="jump:${i}" aria-label="第 ${i+1} 题${r.awaitingReview?'，待自评':''}${r.marked?'，已标记':''}">${i+1}</button>`).join('')}</div>
  ${button('end',isStudy()?'结束背题':'结束练习','CheckCheck','outline full')}`
 }
 function showStem(q){return richText(q.content,!!q.blank_count)}
@@ -417,7 +421,7 @@ function questionInputs(q,r,seen,study=isStudy()){
  ${!seen&&formula?'<div class="symbols">'+['δ','ω','τ','²','⁴','−','+','∗','(',')','='].map(c=>button('symbol:'+c,c,null,'small')).join('')+'</div>':''}`;
  }
  const chosen=r.done?(r.userAns||'').split(''):r.draft;
- const key=choiceKey(r.correctAns||q.correct_answer||'',q.options||[],q.qtype);
+ const key=isSelfGradedChoice(q)?'':choiceKey(r.correctAns||q.correct_answer||'',q.options||[],q.qtype);
  return `${q.option_figures?'<div class="pictureHint">点击图片放大，点选项字母或文字作答</div>':''}<div class="options">${orderedChoices(q,r.order).map((i,pos)=>{
   return choiceItem(q,i,chosen,key,seen,pos)
  }).join('')}</div>`
@@ -463,19 +467,23 @@ function subjectiveFeedback(q,r){
 }
 function feedbackHTML(q,r){
  if(isSubjective(q))return subjectiveFeedback(q,r);
+ const submitted=!isStudy()&&!isText(q)?'<div class="submittedChoice">你的答案 <strong>'+esc(reviewAnswer(q,r))+'</strong></div>':'';
+ if(r.awaitingReview)return '<div class="verdict" role="status"><strong>待自评 · 请对照解析判断对错</strong></div>'+submitted+analysisHTML(q,r);
  const status=r.isCorrect?'回答正确':r.userAns||r.manual?'回答有误':'未作答，已记错';
  const verdict=isStudy()?'':`<div class="verdict">${ic(r.isCorrect?'CheckCircle2':'CircleX')}<strong>${status}${r.manual?'（自评）':''}</strong><span class="grow"></span>${selfGradeButton(r)}</div>`;
- const submitted=!isStudy()&&!isText(q)?'<div class="submittedChoice">你的答案 <strong>'+esc(reviewAnswer(q,r))+'</strong></div>':'';
  return verdict+submitted+analysisHTML(q,r)
 }
 function renderQuiz(keepPosition=false){
- const r=rowNow(),q=r.question,seen=r.done||isStudy();
+ const r=rowNow(),q=r.question,seen=r.done||r.awaitingReview||isStudy();
  if(isStudy())r.done=true;
  const done=countDone(),n=run.rows.length,last=run.at===n-1;
  const firstMiss=run.rows.findIndex(a=>!a.done);
  const keys=quizKeys(),enterKey=keyTitle(keys.enter);
  const inputHint=isText(q)?(q.blank_count?'Tab 切换输入框　 Enter 切换或提交':'Enter 换行'):choiceShortcutHint(q)+'　 '+enterKey+' 提交';
  const acceptHint=seen&&!isStudy()?'　 '+keyTitle(keys.accept)+' '+selfGradeLabel(r):'';
+ const reviewButtons=r.awaitingReview?button('decide:wrong','我答错了',null,'outline')+
+  button('decide:correct','我答对了',null,'primary','aria-keyshortcuts="'+esc(keys.accept.replace('Ctrl','Control'))+'"'):'';
+ const shortcuts=r.awaitingReview?esc(acceptHint):seen?enterKey+' 继续'+esc(acceptHint):inputHint+'　 '+keyTitle(keys.show)+' 看答案';
  const flagKey=keyTitle(keys.flag==='F'&&hasChoice(q,5)?'Shift+F':keys.flag);
  const next=done===n&&seen&&!isStudy()?'查看结果':last?(firstMiss>=0?'回到未做题':'完成'):'下一题';
  main.innerHTML=`<div class="quizbar">${button('leave',isStudy()?'返回':'暂停练习','ArrowLeft','link muted')}<span class="runname">${esc(run.name)}</span><span class="grow"></span>${!isStudy()?'<button id="saveState" class="hint" data-do="save">'+(run.id?'进度已保存':'')+'</button>':''}${ic('Timer',17)} <span id="timer">${watch()}</span>${button('sheet','答题卡','ListChecks','outline small sheetToggle')}</div>
@@ -484,12 +492,13 @@ function renderQuiz(keepPosition=false){
  ${chapterPractice.caption(q)}
  <div class="stem">${showStem(q)}${occurrenceBadge(r)}</div>${figure(q)}<div id="inputs">${questionInputs(q,r,seen)}</div>
  ${window.personalTools?.(q,seen)||''}
- ${seen?`<section class="feedback ${isStudy()?'read':r.isCorrect?'ok':'oops'}">${editNotice(q,isStudy()?null:r)}${feedbackHTML(q,r)}</section>`:''}
- <div class="quizfoot">${button('prev','上一题','ChevronLeft','outline',run.at===0?'disabled':'')}<span class="grow"></span>
+ ${!seen&&isSelfGradedChoice(q)?'<div class="orderNotice">本题提交后查看解析，由你自评对错。</div>':''}
+ ${seen?`<section class="feedback ${isStudy()||r.awaitingReview?'read':r.isCorrect?'ok':'oops'}">${editNotice(q,isStudy()?null:r)}${feedbackHTML(q,r)}</section>`:''}
+ <div class="quizfoot">${r.awaitingReview?'':button('prev','上一题','ChevronLeft','outline',run.at===0?'disabled':'')}<span class="grow"></span>
  ${!seen?'<span id="pickedLetters" aria-live="polite"></span>'+button('show','看答案',null,'muted link','aria-keyshortcuts="'+keys.show.replace('Ctrl','Control')+'" title="看答案 ('+keyTitle(keys.show)+')"'):''}
- ${seen?button('next',next+ic('ArrowRight'),null,'primary'):button('submit','提交答案',null,'primary','id="submit"')}</div></article>
+ ${r.awaitingReview?reviewButtons:seen?button('next',next+ic('ArrowRight'),null,'primary'):button('submit','提交答案',null,'primary','id="submit"')}</div></article>
  <aside class="card sheet">${sheet()}</aside></div>
-  <div class="shortcuts">${ic('Keyboard',16)}<span>${seen?enterKey+' 继续'+esc(acceptHint):inputHint+'　 '+keyTitle(keys.show)+' 看答案'}　 ${keyTitle(keys.prev)} ${keyTitle(keys.next)} 切题　 ${flagKey} 标记</span>${button('keySettings','快捷键设置',null,'small link')}</div>`;
+  <div class="shortcuts">${ic('Keyboard',16)}<span>${shortcuts}　 ${keyTitle(keys.prev)} ${keyTitle(keys.next)} 切题　 ${flagKey} 标记</span>${button('keySettings','快捷键设置',null,'small link')}</div>`;
  updateSubmit();if(!keepPosition)window.scrollTo({top:0,behavior:'instant'});
  if($('.box.current')){const grid=$('.squares'),b=$('.box.current');grid.scrollTop=Math.max(0,b.offsetTop-grid.offsetTop-100)}
 }
@@ -521,35 +530,44 @@ main.addEventListener('input',e=>{if(screen==='quiz'&&e.target.matches('.blank')
 function selectOption(letter){
  const r=rowNow(),q=r.question;
  letter=originalLetter(letter,r.order);
- if(locked||r.done||isText(q)||!hasChoice(q,letter.charCodeAt(0)-65))return;
+ if(locked||r.done||r.awaitingReview||isText(q)||!hasChoice(q,letter.charCodeAt(0)-65))return;
  r.draft=q.is_multi?(r.draft.includes(letter)?r.draft.filter(k=>k!==letter):[...r.draft,letter].sort()):[letter];
  $('#inputs').innerHTML=questionInputs(q,r,false);updateSubmit();saveSoon()
 }
-async function submitPractice(reveal=false){
+async function submitPractice(reveal=false,selfVerdict){
  const row=rowNow(),q=row.question;
- if(locked||row.done||!reveal&&$('#submit')?.disabled)return;
+ const self=isSelfGradedChoice(q),deciding=self&&row.awaitingReview&&typeof selfVerdict==='boolean';
+ if(locked||row.done||row.awaitingReview&&!deciding||!reveal&&$('#submit')?.disabled)return;
  const text=isText(q);
  // Capture a single snapshot before any dialog, storage operation or re-render.
  const ans=row.draft.join(text?'|||':'');
  let choiceCheck;
  if(!text){
   const shown=$$('#inputs .optionbtn[aria-pressed="true"] .letter').map(el=>el.textContent.trim()).join('');
-  if(shown!==displayChoice(q,ans,row.order)||(!shown&&!reveal)){
+  if(shown!==displayChoice(q,ans,row.order)||(!shown&&!reveal&&!deciding)){
    tell('本次选择未同步，请重新点选。未计入成绩。');return
   }
   choiceCheck={shown,order:row.order.slice()}
  }
- const skip=reveal&&(text||!ans);
+ const skip=!self&&reveal&&(text||!ans);
  if(skip&&!(await ask('查看答案','这道题会计入错题，之后可以重新练习。','查看答案')))return;
  if(locked||row.done||row!==rowNow()||q!==row.question)return;
  locked=true;updateSubmit();clearTimeout(delaySave);
  try{
   const answer=skip?'':ans;
   recordTime();
+  if(self&&!deciding){
+   // Revealing the explanation must not create an attempt or a wrong answer.
+   row.awaitingReview=true;row.userAns=answer;
+   renderQuiz();saveDirty=true;await syncSave();
+   $('.feedback')?.scrollIntoView({behavior:'instant',block:'start'});
+   return
+  }
   const seconds=Math.round((row.spentMs||0)/1000);
   const checks=isSubjective(q)?answerPoints(q).map(()=>false):undefined;
   if(checks&&gradeSubmission(q,answer).is_correct)checks.fill(true);
-  const result=await api('submit','POST',{question_id:q.id,user_answer:answer,snapshot:q,seconds,checks,choiceCheck});
+  const result=await api('submit','POST',{question_id:q.id,user_answer:answer,snapshot:q,seconds,checks,choiceCheck,selfVerdict});
+  if(deciding){delete row.awaitingReview;row.manual=true}
   if(checks)row.checks=checks;
   Object.assign(row,{done:true,userAns:answer,correctAns:result.correct_answer,parts:result.display_parts,flags:result.blank_results,isCorrect:result.is_correct,record:result.record_id,archived:!!result.archived});
   renderQuiz();saveDirty=true;await syncSave();
@@ -589,7 +607,7 @@ async function correct(index){
 }
 async function pause(){
  if(locked)return;
- if(!isStudy()&&(run.id||run.rows.some(r=>r.done||r.marked||r.draft.some(Boolean)))){
+ if(!isStudy()&&(run.id||run.rows.some(r=>r.done||r.awaitingReview||r.marked||r.draft.some(Boolean)))){
   await syncSave();if(saveDirty)return
  }
  location.assign('./')
@@ -598,6 +616,8 @@ async function finish(){
  if(locked)return;
  if(pop.open)pop.close();
  if(isStudy()){location.assign('./');return}
+ const waiting=run.rows.findIndex(r=>r.awaitingReview);
+ if(waiting>=0){jump(waiting);$('.feedback')?.scrollIntoView({block:'start'});tell('请先对这道题自评对错。');return}
  const n=run.rows.length,done=countDone(),right=countRight();
  if(done!==n){
   if(!(await ask('提前结束练习','还有 '+(n-done)+' 题未作答。成绩只统计已答题，未做题不计入错题。','结束练习')))return;
@@ -716,14 +736,14 @@ function keyboard(e){
  }
  if(!e.ctrlKey&&['Enter',' '].includes(e.key)&&e.target.closest('button,a,summary'))return;
  if(action==='accept'){
-  if(!rowNow().done||isStudy())return;
+  if(!(rowNow().done||rowNow().awaitingReview)||isStudy())return;
   e.preventDefault();
-  if(!locked&&!e.repeat)$('[data-do="correct"]',main)?.click();
+  if(!locked&&!e.repeat)$(rowNow().awaitingReview?'[data-do="decide:correct"]':'[data-do="correct"]',main)?.click();
   return
  }
  if(action==='show'){
   e.preventDefault();
-  if(locked||e.repeat||rowNow().done||isStudy())return;
+  if(locked||e.repeat||rowNow().done||rowNow().awaitingReview||isStudy())return;
   $('[data-do="show"]',main)?.click();
   const confirm=$('#confirm .primary',pop);
   if(confirm){
@@ -739,14 +759,15 @@ function keyboard(e){
  const letter=keyboardChoice(e,q);
  if(!action&&!letter)return;
  e.preventDefault();
- if(action==='enter')(rowNow().done?next():submitPractice()).catch(x=>tell(x.message));
+ if(action==='enter'&&rowNow().awaitingReview)tell('请先对照解析，自评对错。');
+ else if(action==='enter')(rowNow().done?next():submitPractice()).catch(x=>tell(x.message));
  else if(action==='prev')jump(run.at-1);
  else if(action==='next')jump(run.at+1);
  else if(action==='flag')eventMap.flag();
  else if(letter)selectOption(letter)
 }
 Object.assign(eventMap,{occurrences:showOccurrences,resume:id=>resume(+id),select:selectOption,submit:()=>submitPractice(),show:()=>submitPractice(true),correct:()=>correct(),save:syncSave,leave:pause,
- keySettings,revealPoint,point:i=>correct(+i),
+ keySettings,revealPoint,point:i=>correct(+i),decide:v=>submitPractice(false,v==='correct'),
  flag:()=>{if(locked)return;rowNow().marked=!rowNow().marked;renderQuiz();if(!isStudy())saveSoon()},sheet:()=>modal('本次练习',sheet()),jump:i=>jump(+i),next,prev:()=>jump(run.at-1),end:finish,
  retry:()=>retryRows(run.rows.filter(r=>r.done&&!r.isCorrect),run.name.split(' · ')[0]+' · 重练错题','错题'),
  marked:()=>retryRows(run.rows.filter(r=>r.marked),run.name.split(' · ')[0]+' · 标记重练','标记'),

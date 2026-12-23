@@ -27,6 +27,8 @@ function choiceKey(text,options,type){
  return /^([A-O])(?:[.、\s]|$)/.exec(s)?.[1]||s
 }
 function isSubjective(q){return /简答|分析/.test(q.qtype)}
+// The input stays a choice. Its reference is prose, never an answer key.
+function isSelfGradedChoice(q){return q?.self_grade===true}
 function answerPoints(q){
  if(!isSubjective(q))return [];
  const given=Array.isArray(q.points)?q.points.filter(p=>typeof p==='string'&&p.trim()):[];
@@ -57,6 +59,7 @@ function orderedChoices(q,order){
  return Array.from({length:size},(_,i)=>i)
 }
 function canShuffleChoices(q){
+ if(isSelfGradedChoice(q))return false;
  if(!/单选|多选|选择/.test(q.qtype)||q.options?.length<2)return false;
  const relative=/上述|以上|前述|上列|前[面一二三四五六七八九两\d]|后[面一二三四五六七八九两\d]项|全部[都均正确错误]|所有选项|(?:all|none|both)\s+of\s+the\s+above/i;
  const combined=/(?:^|[^a-z])(?:[a-o]{2,15}|[a-o](?:\s*(?:[、，,。.;；\/+&和与及或至到~-]|and|or)\s*|\s+)[a-o])(?![a-z])|[a-o]\s*(?:选?项|均|都|正确|错误)|选项\s*[a-o]/i;
@@ -132,7 +135,8 @@ function blankOrderHint(q){
 const gradeSubmission=(q,user)=>{
  const type=q.qtype;
  let key=q.correct_answer.trim(),hits=[],display=[],ok=false;
- if(type.includes('填空')){
+ if(isSelfGradedChoice(q))ok=null;
+ else if(type.includes('填空')){
   const parts=splitAnswers(key),picked=user.split('|||').map(canonical);
   const valid=parts.map(v=>new Set(synonyms(v).map(canonical).filter(Boolean)));
   const targets=parts.map(s=>synonyms(s)[0]||s),ids=parts.map((_,i)=>i);

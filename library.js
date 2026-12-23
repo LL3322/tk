@@ -150,7 +150,7 @@ async function details(id){
  const detail=await api('sessions/'+id);
  const all=detail.data,miss=all.filter(r=>(r.done??!!r.correctAns)&&!r.isCorrect);
  modal(detail.name,`<div class="actions reviewops">${button('redoSession','全部重练','RotateCcw','primary small')}${miss.length?button('redoMiss','只练错题 '+miss.length,null,'outline small'):''}</div><div id="answerEntries"></div>`,'wide');
- const paint=()=>$('#answerEntries').innerHTML=all.map(r=>entry(r.question,r,'','<em>'+((r.done??!!r.correctAns)?r.isCorrect?'答对':'答错':'未答')+'</em>　')).join('');
+ const paint=()=>$('#answerEntries').innerHTML=all.map(r=>entry(r.question,r,'','<em>'+((r.done??!!r.correctAns)?r.isCorrect?'答对':'答错':r.awaitingReview?'待自评':'未答')+'</em>　')).join('');
  bindCorrections($('#answerEntries'),all,paint,true);paint();
  eventMap.redoSession=()=>retryRows(all,detail.name+' · 重练','重练');
  eventMap.redoMiss=()=>retryRows(miss,detail.name+' · 错题','重练')

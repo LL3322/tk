@@ -13,6 +13,7 @@ button.pointItem:hover{border-color:var(--link)}
 .pointActions{margin-bottom:12px}
 .feedback .pointActions .btn{min-height:39px}
 .quizfoot [data-do=show][hidden],#pickedLetters:empty{display:none}
+.box.awaiting{text-decoration:underline 2px var(--link);text-underline-offset:4px}
 #pickedLetters{min-width:0;color:var(--link);font-size:14px;font-weight:600;overflow-wrap:anywhere;text-align:right}
 .optionbtn .choiceExpected{margin-left:auto;flex:none;font-size:13px;font-weight:600}
 .submittedChoice{font-size:15px;color:var(--sub);margin:0 0 8px}

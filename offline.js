@@ -56,6 +56,7 @@ const libraryStore=(()=>{
  }
  function rowExtras(r){
   const out={};
+  if(r.awaitingReview===true&&!r.done)out.awaitingReview=true;
   if(r.copies!=null){
    out.copies=num(r.copies,2);
    if(r.sources!=null)out.sources=list(r.sources,24).map(v=>str(v,512))
@@ -125,7 +126,7 @@ const libraryStore=(()=>{
  // Check the actual bytes before opening a write transaction, including when restoring a backup.
  async function checkPictures(qs){
   const seen=new Set();
-  for(const q of qs){
+  for(const q of qs.flatMap(q=>[q,q.previous_version,q.review_previous].filter(Boolean))){
    const groups=[['题干',q.figure?[q.figure]:q.figures],['解析',q.explanation_figures]];
    (q.option_figures||[]).forEach((items,i)=>groups.push(['选项 '+String.fromCharCode(65+i),items]));
    for(const [name,items] of groups){
@@ -325,6 +326,10 @@ const libraryStore=(()=>{
   const figure=q.figure?pictures([q.figure],at+'题干图')[0]:figures.length===1?figures[0]:'';
   const item={number,qtype,score,scope:str(q.scope,256),tags:str(q.tags),description:str(q.description),content,correct_answer,
    explanation:str(q.explanation),options,figure,blank_count,is_multi:qtype==='多选题'};
+  if(q.self_grade!==undefined){
+   need(typeof q.self_grade==='boolean'&&(!q.self_grade||['单选题','多选题','判断题'].includes(qtype)),at+'选项自评设置无效。');
+   if(q.self_grade)item.self_grade=true
+  }
   // Keep migration metadata separate from the displayed and graded fields.
   if(q.blank_groups!==undefined){
    need(qtype==='填空题',at+'换序组仅用于填空题。');
@@ -340,13 +345,14 @@ const libraryStore=(()=>{
   if(q.original_scope!==undefined)item.original_scope=str(q.original_scope,256);
   // Exact previous edition of an item with a corrected prompt or format.
   // Never use an ordinal by itself to transfer progress.
-  if(q.previous_version!==undefined){
-   const old=q.previous_version;
-   need(old&&typeof old==='object'&&!Array.isArray(old)&&old.previous_version===undefined&&
+  for(const field of ['previous_version','review_previous']){
+   const old=q[field];
+   if(old===undefined)continue;
+   if(field==='review_previous')need(item.self_grade&&q.previous_version&&old?.qtype==='分析题',at+'自评题的旧题型有误。');
+   need(old&&typeof old==='object'&&!Array.isArray(old)&&old.previous_version===undefined&&old.review_previous===undefined&&
     old.original_scope===undefined&&old.original_answer===undefined&&old.scope===item.scope&&
     old.description?.split(' · ')[0]===item.description.split(' · ')[0],at+'上一版题目来源不一致。');
-   const prev=question(old);
-   item.previous_version=prev
+   item[field]=question(old)
   }
   if(qtype==='简答题'&&q.original_answer!==undefined){
    need(str(q.original_answer).trim(),at+'原参考答案不能为空。');
@@ -434,7 +440,7 @@ const libraryStore=(()=>{
    need(parts.length===base.blank_count&&parts.every(s=>synonyms(s).some(t=>canonical(t))),'请为原题的每一空填写有效答案。');
    const count=slotCount(q.content);
    need(count===base.blank_count||!count&&!slotCount(base.content),'题干应保留 '+base.blank_count+' 个空，请用 ____ 标出。')
-  }else if(!isSubjective(q)&&(patch.options||patch.correct_answer!==undefined)){
+  }else if(!isSubjective(q)&&!isSelfGradedChoice(q)&&(patch.options||patch.correct_answer!==undefined)){
    const key=choiceKey(patch.correct_answer??base.correct_answer,patch.correct_answer!==undefined?q.options:base.options,q.qtype);
    need(/^[A-O]+$/.test(key)&&(q.is_multi||key.length===1)&&new Set(key).size===key.length&&
     [...key].every(c=>{const i=c.charCodeAt(0)-65;return q.options[i]?.trim()||q.option_figures?.[i]?.length}),'请选择有效的正确选项。');
@@ -447,7 +453,8 @@ const libraryStore=(()=>{
   return effective(base)
  }
  function samePrompt(q,snap){
-  return q&&q.content===snap?.content&&q.correct_answer===snap.correct_answer&&equal(q.options,snap.options)
+  return q&&q.content===snap?.content&&q.correct_answer===snap.correct_answer&&equal(q.options,snap.options)&&
+   isSelfGradedChoice(q)===isSelfGradedChoice(snap)
  }
  // These group numbers live only for one overview. Never use them to match
  // backups or update a bank. Images are interned by exact content, not size.
@@ -470,7 +477,8 @@ const libraryStore=(()=>{
      stem=stem.replace(/____(?:和|及|、|,)(?=____)/g,'____、')
     }
    }else if(q.options.length){
-    const letters=choiceKey(q.correct_answer,q.options,q.qtype);
+    const letters=isSelfGradedChoice(q)?'':choiceKey(q.correct_answer,q.options,q.qtype);
+    if(isSelfGradedChoice(q))rule='self_grade';
     const valid=/^[A-O]+$/.test(letters)&&[...letters].every(c=>c.charCodeAt(0)-65<q.options.length);
     options=q.options.map((v,i)=>{
      const label=String.fromCharCode(65+i);
@@ -488,7 +496,7 @@ const libraryStore=(()=>{
  // Compare the material that affects grading. A sequence number alone is never identity.
  function matchKey(q){
   if(q.previous_version)return matchKey(q.previous_version);
-  const rule=blankRuleKey(q);
+  const rule=isSelfGradedChoice(q)?'self_grade':blankRuleKey(q);
   // A revised short answer can explicitly retain the first edition's identity.
   // Bank updates, backups and progress codes must use the same identity.
   const revised=q.qtype==='简答题'&&q.original_answer!==undefined;
@@ -686,13 +694,17 @@ const libraryStore=(()=>{
   const snapshots=new Map(),newById=new Map(next.map(q=>[q.id,q]));
   if(archived.size)for(const session of s.sessions)for(const row of session.data){
    if(!archived.has(row.qid))continue;
-   if(!row.done&&!row.userAns&&!row.draft.some(Boolean)&&!row.checks?.some(Boolean)){
+   if(!row.done&&!row.awaitingReview&&!row.userAns&&!row.draft.some(Boolean)&&!row.checks?.some(Boolean)){
     const updated=newById.get(row.qid);
     row.draft=['填空题','简答题','分析题'].includes(updated.qtype)?Array(updated.blank_count||1).fill(''):[];
     delete row.order;delete row.checks;delete row.revealedCount;
     continue
    }
-   if(!snapshots.has(row.qid))snapshots.set(row.qid,{...archived.get(row.qid),id:s.next++,subject_id:0});
+   if(!snapshots.has(row.qid)){
+    const original=archived.get(row.qid),copy={...original,id:s.next++,subject_id:0};
+    if(original.qtype==='分析题'&&isSelfGradedChoice(newById.get(row.qid)))copy.archiveFor=row.qid;
+    snapshots.set(row.qid,copy)
+   }
    row.qid=snapshots.get(row.qid).id
   }
   s.questions.push(...snapshots.values());
@@ -751,17 +763,29 @@ const libraryStore=(()=>{
    return {id,name:title,count:qs.length}
   })
  }
+ // An old free-text draft belongs to the live question for transfers, but
+ // must still open with the original input and checklist on the receiving side.
+ function reviewArchives(state){
+  const live=new Map(state.questions.filter(q=>q.subject_id&&isSelfGradedChoice(q)).map(q=>[q.id,q]));
+  const aliases=new Map();
+  for(const q of state.questions){
+   if(q.subject_id||!q.archiveFor||q.qtype!=='分析题')continue;
+   const target=live.get(q.archiveFor);
+   if(target&&matchKey(target)===matchKey(q)&&target.description===q.description)aliases.set(q.id,target.id)
+  }
+  return aliases
+ }
  // A backup's numeric ids only have meaning inside that file. Map both kinds of
  // references before appending any history, and deduplicate repeated imports.
  function attempts(state,map){
-  const linked=new Map(),rows=[];
+  const linked=new Map(),rows=[],aliases=reviewArchives(state);
   const records=new Map(state.results.map(r=>[r.id,r.qid]));
   for(const x of state.sessions){
    const data=[];let at=0;
    for(const [i,r] of x.data.entries()){
-    const qid=map.get(r.qid);
+    const source=aliases.get(r.qid)??r.qid,qid=map.get(source);
     if(!qid)continue;
-    const record=records.get(r.record)===r.qid?r.record:0;
+    const record=records.get(r.record)===source?r.record:0;
     // Legacy records predate stable attempt ids. Their session slot is the
     // most specific identity available, even after changing a self-assessment.
     if(record)linked.set(record,JSON.stringify([x.created_at,x.mode,qid]));
@@ -813,8 +837,30 @@ const libraryStore=(()=>{
   s.results=s.results.filter(r=>!replaced.has(r)).map(r=>takeFile.has(r.qid)?{...r,historyOnly:true}:r)
    .concat(historical,chosen);
   const sessions=new Map(),targetIds=new Set(pairs.values());
+  const aliases=reviewArchives(s),archived=new Map([...aliases].map(([id,live])=>[live,id]));
+  const questions=new Map(s.questions.map(q=>[q.id,q]));
+  const activeId=r=>aliases.get(r.qid)??r.qid;
+  function restoreLayout(r){
+   const q=questions.get(r.qid);
+   if(!q?.subject_id)return r;
+   need(!(q.qtype==='分析题'&&r.order?.length),'本机第 '+q.number+' 题仍为分析题，请先更新题库再合并进度。');
+   const old=isSelfGradedChoice(q)&&(q.review_previous||q.previous_version);
+   if(old?.qtype!=='分析题'||r.order||r.awaitingReview)return r;
+   // Legacy analysis rows have no choice order. An untouched text field
+   // must not leave an empty string inside a multiple-choice selection.
+   if(!r.done&&!r.userAns&&!r.draft.some(Boolean)&&!r.checks?.some(Boolean)){
+    const {checks,revealedCount,...blank}=r;
+    return {...blank,draft:[]}
+   }
+   if(!archived.has(q.id)){
+    const copy={...old,id:s.next++,subject_id:0,archiveFor:q.id};
+    if(q.review_previous)copy.previous_version=q.previous_version;
+    s.questions.push(copy);archived.set(q.id,copy.id);aliases.set(copy.id,q.id)
+   }
+   return {...r,qid:archived.get(q.id)}
+  }
   for(const x of s.sessions){
-   const data=x.data.filter(r=>targetIds.has(r.qid));
+   const data=x.data.filter(r=>targetIds.has(activeId(r))).map(r=>({qid:activeId(r)}));
    if(!data.length)continue;
    const key=sessionIdentity({...x,data});
    if(!sessions.has(key))sessions.set(key,x)
@@ -829,11 +875,11 @@ const libraryStore=(()=>{
     const mixed=prior.data.length!==data.length;
     let changed=false,slot=0;
     const full=prior.data.map((local,i)=>{
-     if(!targetIds.has(local.qid))return local;
+     if(!targetIds.has(activeId(local)))return local;
      const file=data[slot++];
      const choose=file.done&&!local.done || file.done===local.done&&
       (preferFile(file.qid)||!local.done&&!local.draft.some(Boolean)&&file.draft.some(Boolean));
-     const row={...(choose?file:local),marked:file.marked||local.marked,seconds:mixed&&i?local.seconds:Math.max(file.seconds,local.seconds)};
+     const row={...(choose?restoreLayout(file):local),marked:file.marked||local.marked,seconds:mixed&&i?local.seconds:Math.max(file.seconds,local.seconds)};
      if(JSON.stringify(row)!==JSON.stringify(local))changed=true;
      return row
     });
@@ -848,7 +894,7 @@ const libraryStore=(()=>{
    }
    let name=x.name;
    if(name.startsWith(from.bank.name+' · '))name=(to.bank.name+name.slice(from.bank.name.length)).slice(0,4000);
-   const item=packSession({...x,name,data},s.next++,x.created_at);
+   const item=packSession({...x,name,data:data.map(restoreLayout)},s.next++,x.created_at);
    s.sessions.push(item);sessions.set(key,item);imported++
   }
   if(imported)s.sessions.sort((a,b)=>Date.parse(b.created_at+'Z')-Date.parse(a.created_at+'Z'));
@@ -1031,7 +1077,7 @@ const libraryStore=(()=>{
     const record=failed.get(row.record);
     if(!record||record.qid!==row.qid||!row.done||row.isCorrect||row.manual||!row.userAns)return;
     const q=questions.get(row.qid);
-    if(!q?.subject_id||q.previous_version||q.localEdits||!['单选题','多选题','判断题'].includes(q.qtype))return;
+    if(!q?.subject_id||q.previous_version||q.localEdits||isSelfGradedChoice(q)||!['单选题','多选题','判断题'].includes(q.qtype))return;
     const picked=row.userAns.toUpperCase();
     if(!/^[A-O]{1,15}$/.test(picked)||new Set(picked).size!==picked.length||
      (!q.is_multi&&picked.length!==1)||[...picked].some(c=>{
@@ -1072,6 +1118,7 @@ const libraryStore=(()=>{
   s.questions=list(raw.questions).map(q=>{
    need(q.subject_id===0||bankIds.has(q.subject_id));
    const item={id:unique(q.id),subject_id:q.subject_id,...question(q)};
+   if(!q.subject_id&&q.archiveFor!==undefined)item.archiveFor=num(q.archiveFor);
    if(q.localEdits!==undefined)setEdits(item,q.localEdits);
    return item
   });
@@ -1173,7 +1220,9 @@ const libraryStore=(()=>{
    need(rows.length,'试卷没有题目。');
    for(const row of rows){
     const q=effective(questions.get(row.question_id));
-    need(q?.subject_id&&samePrompt(q,row.snapshot),
+    const old=isSelfGradedChoice(q)&&(q.review_previous||q.previous_version);
+    const previousPaper=old?.qtype==='分析题'&&row.snapshot?.qtype==='分析题'&&samePrompt(old,row.snapshot);
+    need(q?.subject_id&&(samePrompt(q,row.snapshot)||previousPaper),
      '题库已变更，本次考试尚未写入。');
     need(typeof row.is_correct==='boolean','请先完成自评。');
     newResult(s,q.id,row.is_correct,row,{examId,at})
@@ -1184,12 +1233,16 @@ const libraryStore=(()=>{
    const q=effective(questions.get(data.question_id)),snap=data.snapshot;
    need(samePrompt(q,snap),'题库已变更，请刷新页面。');
    const result=gradeSubmission(q,data.user_answer);
+   if(isSelfGradedChoice(q)){
+    need(typeof data.selfVerdict==='boolean','请先对照解析，自评对错。');
+    result.is_correct=data.selfVerdict
+   }
    // The visible letters and the stored source letters must agree before any write.
    if(data.choiceCheck){
     const {shown,order}=data.choiceCheck;
     const picked=displayChoice(q,data.user_answer,order);
-    const key=displayChoice(q,result.correct_answer,order);
-    need(shown===picked&&result.is_correct===(!!shown&&shown===key),
+    need(shown===picked&&(isSelfGradedChoice(q)||
+     result.is_correct===(!!shown&&shown===displayChoice(q,result.correct_answer,order))),
      '所选答案与判分不一致，已保留选择，未计入成绩。请刷新后重试。')
    }
    if(!q.subject_id)return {...result,archived:true};
