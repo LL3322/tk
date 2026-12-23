@@ -50,7 +50,7 @@ async function showCorrection(q){
   if(screen==='quiz')renderQuiz(true)
  }
  for(const el of $$('[data-edit-list]'))el.dispatchEvent(new CustomEvent('corrected',{detail:q}));
- if(screen==='home'&&$('#config'))renderConfig()
+ if(screen==='home'&&$('#config')){refreshPlan();renderConfig()}
 }
 (()=>{
  const dialog=$('#questionEditor'),get=s=>$(s,dialog),all=s=>$$(s,dialog);

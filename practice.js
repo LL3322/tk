@@ -373,7 +373,7 @@ function startQuiz(qs,name,mode,old=null,occurrences=null){
 }
 function elapsed(){return run.elapsed+Math.round((Date.now()-run.started)/1000)}
 function watch(){let s=elapsed();return [Math.floor(s/60),s%60].map(n=>String(n).padStart(2,'0')).join(':')}
-function retryRows(rows,name,mode){startQuiz(rows.map(r=>r.question),name,mode,null,rows)}
+function retryRows(rows,name,mode){startSelection(rows.map(r=>r.question),name,mode,rows)}
 async function resume(id){
  const old=await api('sessions/'+id);
  if(old.is_complete){historyPage();return details(id)}

@@ -24,8 +24,8 @@ async function search(){
   if(!n)edited.checked=false;
   $('#editedCount').textContent='（'+n+'）';
   const curr=all.filter(q=>(!edited.checked||q.localEdits)&&contains(q,node.value.trim()));
-  $('#found').innerHTML=`<div class="section-head"><small>当前题库匹配 ${curr.length} 题</small>${curr.length?button('searchPractice','练习这些题','Play','small link'):''}</div>`+curr.slice(0,80).map(q=>entry(q,undefined,button('single:'+q.id,'练习这道题','PenLine','small link'))).join('')+(curr.length>80?'<p>已列出前 80 题，可输入更多关键词。</p>':'');
-  eventMap.searchPractice=()=>startQuiz(curr,'关键词练习 · '+curr.length+' 题','顺序')
+  $('#found').innerHTML=`<div class="section-head"><small>当前题库匹配 ${curr.length} 题</small>${curr.length?button('searchPractice',dedupOn()?'去重练习 '+practiceCount(curr)+' 题':'练习这些题','Play','small link'):''}</div>`+curr.slice(0,80).map(q=>entry(q,undefined,button('single:'+q.id,'练习这道题','PenLine','small link'))).join('')+(curr.length>80?'<p>已列出前 80 题，可输入更多关键词。</p>':'');
+  eventMap.searchPractice=()=>startSelection(curr,'关键词练习','顺序')
  }
  bindCorrections($('#found'),all,paint);
  node.oninput=edited.onchange=paint;paint()
@@ -61,6 +61,7 @@ async function wrongBook(toggle=false){
   const bank=+($('#wrongBank')?.value||0),type=$('#wrongType').value,term=$('#wrongFind').value.trim();
   recent=studyHub.sortWrong(wrongs).filter(x=>(!bank||x.subject_id===bank)&&(!type||x.qtype===type)&&contains(x,term));
   $('[data-do="wrongRun"]').disabled=!recent.length;
+  if(dedupOn())$('[data-do="wrongRun"]').innerHTML=ic('RotateCcw')+'去重重练 '+practiceCount(recent)+' 题';
   studyHub.updateWrong(recent);
   $('#wrongList').innerHTML='<p class="muted">共 '+recent.length+' 题，点击题目查看解析</p>'+recent.map(q=>entry(q,undefined,
    button('memo:'+q.id,'笔记','NotebookText','link small')+button('single:'+q.id,'重练这道题','RotateCcw','link small')+button('removeWrong:'+q.id,'移出错题本','Check','link muted small'),'<em>错 '+q.wrong_count+' 次</em>　'+studyHub.wrongLabel(q)+'　'+esc(shortTitle(q.subject_name))+'　')).join('')
@@ -315,7 +316,7 @@ Object.assign(eventMap,{settings,search,details,copyPrompt,backup:downloadBackup
  pasteBank:()=>pasteJSON(),pasteBackup:()=>pasteJSON(true),
  pickBank:()=>chooseWithInput(),pickBackup:()=>chooseWithInput(true),
  single:async id=>{const q=loaded.get(+id)||await api('questions/'+id);startQuiz([q],shortTitle(titleOf(q.subject_id))+' · 单题练习','单题')},
- toggleWrongScope:()=>wrongBook(true),wrongRun:()=>startQuiz(recent,'错题本 · '+recent.length+' 题','错题'),
+ toggleWrongScope:()=>wrongBook(true),wrongRun:()=>startSelection(recent,'错题本','错题'),
  removeWrong:async id=>{await api('wrongbook/'+id,'DELETE');await refresh();await wrongBook();tell('已移出错题本')},
  history:v=>{if(v!==historyFilter){historyFilter=v;historyPage()}},invertSessions:()=>selectSessions(),
  deleteS:id=>deleteSessions([+id]),deleteSessions:()=>deleteSessions(checked('.recordid')),

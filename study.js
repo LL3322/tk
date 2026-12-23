@@ -61,21 +61,30 @@ function setDefaults(){
  scopes=[];kinds=[];mode=chapterPractice.reset()?'顺序':'随机';scopeMode='全部';limit=10;
  range=[1,bankItems().reduce((n,r)=>Math.max(r.number,n),1)];
 }
+const practiceKey=q=>q.practiceGroup??'single-'+q.id;
+const practicedKeys=items=>new Set(items.filter(q=>q.status!=='new').map(practiceKey));
 function pickList(ignoreChapters=false){
- return bankItems().filter(q=>(ignoreChapters||chapterPractice.includes(q))&&(!scopes.length||scopes.includes(q.scope))&&(!kinds.length||kinds.includes(q.type))
- &&(scopeMode==='全部'||scopeMode==='未做'&&q.status==='new'||scopeMode==='错题'&&q.status==='wrong'||scopeMode==='题号'&&q.number>=range[0]&&q.number<=range[1]))
+ const items=bankItems(),seen=scopeMode==='未做'&&dedupOn()?practicedKeys(items):null;
+ return items.filter(q=>(ignoreChapters||chapterPractice.includes(q))&&(!scopes.length||scopes.includes(q.scope))&&(!kinds.length||kinds.includes(q.type))
+ &&(scopeMode==='全部'||scopeMode==='未做'&&q.status==='new'&&!seen?.has(practiceKey(q))||scopeMode==='错题'&&q.status==='wrong'||scopeMode==='题号'&&q.number>=range[0]&&q.number<=range[1]))
 }
-function uniquePractice(items){
+// Full questions from searches, notes and old records don't carry overview metadata.
+function practiceEntries(items){
+ if(items.every(q=>q.practiceGroup!=null))return items;
+ const byId=new Map(total.map(q=>[q.id,q]));
+ return items.map(q=>byId.get(q.id)||q)
+}
+function uniquePractice(items,preferAttempted=false){
  const grouped=new Map();
  for(const q of items){
-  const key=q.practiceGroup??'single-'+q.id;
+  const key=practiceKey(q);
   if(!grouped.has(key))grouped.set(key,[]);
   grouped.get(key).push(q)
  }
  const multi=new Set(items.map(q=>q.bank)).size>1;
  return Array.from(grouped.values(),group=>{
   if(group.length===1)return group[0];
-  const chosen=group.find(q=>q.status==='wrong')||group[0];
+  const chosen=group.find(q=>q.status==='wrong')||(preferAttempted&&group.find(q=>q.status!=='new'))||group[0];
   const sources=group.slice(0,24).map(q=>[
    multi?titleOf(q.bank):'',scopeLabel(q.scope),'题库编号 '+q.number
   ].filter(Boolean).join(' · ').slice(0,512));
@@ -83,6 +92,17 @@ function uniquePractice(items){
  })
 }
 const dedupOn=()=>localStorage.getItem('tk.dedup')==='1';
+function practiceCount(items){
+ return dedupOn()?new Set(practiceEntries(items).map(practiceKey)).size:items.length
+}
+function startSelection(qs,title,mode,rows=null){
+ const pool=dedupOn()?uniquePractice(practiceEntries(qs)):qs;
+ const index=new Map(qs.map((q,i)=>[q.id,i]));
+ const pick=pool.map(q=>qs[index.get(q.id)]);
+ const info=pool.map(q=>q.copies?q:rows?.[index.get(q.id)]);
+ const name=rows?title:title+' · '+pick.length+' 题';
+ startQuiz(pick,name,mode,null,info)
+}
 const years=()=>uniq(bankItems().map(q=>q.scope));
 const scopeLabel = v => (v||'未分范围').replace(/^(\d{4})(春|秋|外发)?$/,(all,y,t)=>y+' 年'+(t==='外发'?'外发卷':t?t+'季':''));
 const qTypeLabel = v=>v.replace('项选择题','选题').replace(/题$/,'');
@@ -178,7 +198,7 @@ function renderPapers(){
   const rs=all.filter(x=>x.scope===v),done=rs.filter(x=>x.status!=='new').length;
   const marks=checks.filter(c=>c.scope===v);
   const coverage=marks.map(c=>`<span class="coverage ${c.full?'full':c.unknown?'unknown':'warn'}">${marks.length>1?esc(titleOf(c.bank))+'　':''}${esc(c.text)}</span>`).join('');
-  return `<button type="button" class="paper" data-do="paper:${years().indexOf(v)}" title="顺序练习本卷全部题目">
+  return `<button type="button" class="paper" data-do="paper:${years().indexOf(v)}" title="${rs.some(q=>q.paper)?'按原卷顺序练习，保留全部题目':'顺序练习本范围题目'}">
    <i class="pageglyph">${ic('FileText',23)}</i><span class="papername"><b>${esc(scopeLabel(v))}</b>${coverage}<small>${typeList(rs).map(t=>esc(qTypeLabel(t))+' '+rs.filter(x=>x.type===t).length).join('　')}</small></span>
    <span class="pDone"><small>${done===rs.length?'已完成':done?'已练 '+done:'未开始'}</small>${pctbar(done,rs.length)}</span><strong>${rs.length}<small> 题</small></strong><span class="arrow">${ic('ChevronRight',19)}</span></button>`
  }).join('')
@@ -192,24 +212,29 @@ function renderConfig(){
  ${scopeMode==='题号'?'<div class="option"><label>题号</label><div class="flex"><input aria-label="第几题开始" id="lo" type="number" min="1" value="'+range[0]+'"> 至 <input aria-label="最后一题" id="hi" type="number" min="1" value="'+range[1]+'"></div></div>':''}
  <div class="option"><label>模式</label><div class="chips modes">${['随机','顺序','背题'].map((v,i)=>button('mode:'+v, v,['Shuffle','ListOrdered','Eye'][i],'chip'+(v===mode?' on':''),'aria-pressed="'+(v===mode)+'"')).join('')}</div></div>
  <div class="option"><label for="amount">题量</label><div class="chips count">${[10,20,0].map(x=>choice('limit',x,x?x+' 题':'全部',limit===x)).join('')}<input id="amount" placeholder="自定" aria-label="自定题数" value="${[10,20,0].includes(limit)?'':limit}" type="number" min="1" max="500"></div></div>
- <label class="repeatSetting"><input type="checkbox" role="switch" id="dedup" ${dedupOn()?'checked':''}><span><b>重复题只练一次</b><small>按所选范围去重，题后显示出现次数</small></span></label>
+ <label class="repeatSetting"><input type="checkbox" role="switch" id="dedup" ${dedupOn()?'checked':''}><span><b>重复题只练一次</b><small>每次新练习去重。选「未做」还会跳过已练过的同题。整卷、模考和续练保留原题。</small></span></label>
  <div id="startArea" aria-live="polite"></div>`;
- $('#dedup').onchange=e=>{localStorage.setItem('tk.dedup',e.target.checked?'1':'0');refreshStart()};
+ $('#dedup').onchange=e=>{localStorage.setItem('tk.dedup',e.target.checked?'1':'0');refreshPlan();refreshStart()};
  if($('#lo'))for(const input of [$('#lo'),$('#hi')])input.oninput=()=>{range=[+$('#lo').value,+$('#hi').value];refreshStart()};
  $('#amount').oninput=e=>{limit=Math.max(0,Math.floor(+e.target.value));$$('.count button').forEach(n=>n.classList.remove('on'));refreshStart()};
  refreshStart()
+}
+function refreshPlan(){
+ const plan=$('.todayPlan');
+ if(plan)plan.outerHTML=studyHub.today(bankItems())
 }
 function practicePool(items,dedup,byChapter){
  // Prefer the earliest copy in the chosen order. A wrong answer takes
  // precedence within its group, so place that representative again.
  const ordered=byChapter?chapterPractice.sort(items):items;
  if(!dedup)return ordered;
- const pool=uniquePractice(ordered);
+ const pool=uniquePractice(practiceEntries(ordered));
  return byChapter?chapterPractice.sort(pool):pool
 }
 function refreshStart(){
  const found=pickList(),on=dedupOn(),pool=practicePool(found,on,mode!=='随机'),n=pool.length,c=limit?Math.min(n,limit):n;
- const summary=on?'原有 '+found.length+' 题，去重后 '+n+' 题':'符合条件 '+n+' 题';
+ const preferNew=on&&mode==='随机'&&c<n&&scopeMode==='全部';
+ const summary=on?'原有 '+found.length+' 题，去重后 '+n+' 题'+(preferNew?'，优先抽未做题':''):'符合条件 '+n+' 题';
  $('#startArea').innerHTML=chapterPractice.preview(pool.slice(0,c))+`<div class="match">${n?summary:'没有符合条件的题目'}${mode==='背题'?'，直接看答案，不计成绩':''}</div>`+
  button('start',(mode==='背题'?'开始背题':'开始练习')+(n?'　'+c+' 题':'' )+ic('ArrowRight',19),null,'primary launch',!n?'disabled':'');
 }
@@ -227,13 +252,20 @@ function picker(bank){
 }
 function randomize(qs){const list=qs.slice();for(let i=list.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[list[i],list[j]]=[list[j],list[i]]}return list}
 let launching=false;
-async function launch(items,preset='顺序',size=0,dedup=false,byChapter=false){
+async function launch(items,preset='顺序',size=0,dedup=dedupOn(),byChapter=false){
  if(launching||!items.length)return;
  launching=true;
  try{
   const ordered=byChapter&&preset!=='随机'&&chapterPractice.available();
   const pool=practicePool(items,dedup,ordered);
-  const pick=(preset==='随机'?randomize(pool):pool).slice(0,size||pool.length);
+  let batch=preset==='随机'?randomize(pool):pool;
+  if(dedup&&preset==='随机'&&size&&size<pool.length&&scopeMode==='全部'){
+   // Keep the random order within each partition. Only use repeats to fill
+   // the requested size when the unseen groups are running out.
+   const seen=practicedKeys(bankItems());
+   batch=batch.filter(q=>!seen.has(practiceKey(q))).concat(batch.filter(q=>seen.has(practiceKey(q))))
+  }
+  const pick=batch.slice(0,size||pool.length);
   const qs=await fetchItems(pick);
   if(qs.length!==pick.length)throw Error('题库已变更，请刷新后重试。');
   const represented=dedup?items:pick;
@@ -246,8 +278,12 @@ Object.assign(eventMap,{
  toConfig:()=>$('#builder').scrollIntoView({block:'center'}),close:()=>pop.close(),theme:()=>eventMap.setTone(document.documentElement.dataset.theme==='dark'?'light':'dark'),
  banks:()=>picker(true),scope:()=>picker(false),toggleAll:()=>{const list=$$('.checklist input',pop),on=!list.every(n=>n.checked);list.forEach(x=>x.checked=on)},
  sort:()=>{order=order==='new'?'old':'new';home()},kind:i=>{const k=typeList(bankItems())[i];kinds=i==='-1'?[]:kinds.includes(k)?kinds.filter(x=>x!==k):[...kinds,k];if(kinds.length===typeList(bankItems()).length) kinds=[];renderConfig()},
- filter:x=>{scopeMode=x;renderConfig()},mode:x=>{mode=x;renderConfig()},limit:x=>{limit=Number(x);renderConfig()},reset:()=>{localStorage.removeItem('tk.dedup');setDefaults();renderConfig()},
- paper:i=>launch(bankItems().filter(x=>x.scope===years()[i])), allSeq:()=>launch(bankItems(),'顺序',0,false,true),start:()=>launch(pickList(),mode,limit,dedupOn(),true), manage:()=>{location.href='./#view=manage'}
+ filter:x=>{scopeMode=x;renderConfig()},mode:x=>{mode=x;renderConfig()},limit:x=>{limit=Number(x);renderConfig()},reset:()=>{localStorage.removeItem('tk.dedup');setDefaults();refreshPlan();renderConfig()},
+ paper:i=>{
+  const scope=years()[i],items=bankItems().filter(x=>x.scope===scope);
+  return launch(items,'顺序',0,dedupOn()&&!items.some(q=>q.paper))
+ },
+ allSeq:()=>launch(bankItems(),'顺序',0,dedupOn(),true),start:()=>launch(pickList(),mode,limit,dedupOn(),true), manage:()=>{location.href='./#view=manage'}
 });
 async function dispatch(e){
  const btn=e.target.closest('[data-do]');if(!btn||btn.disabled)return;

@@ -396,6 +396,10 @@ const libraryStore=(()=>{
     at+'教材章节应包含正整数章号和章名。');
    item.chapter={number:c.number,title:c.title.trim()}
   }
+  if(q.practice_group!==undefined){
+   need(typeof q.practice_group==='string'&&q.practice_group.trim()&&q.practice_group.length<=128,at+'练习分组应为非空短文本。');
+   item.practice_group=q.practice_group.trim()
+  }
   if(q.option_explanations!==undefined)item.option_explanations=optionReasons(item,q.option_explanations);
   return item
  }
@@ -461,39 +465,71 @@ const libraryStore=(()=>{
  // These group numbers live only for one overview. Never use them to match
  // backups or update a bank. Images are interned by exact content, not size.
  function practiceGroups(){
-  const keys=new Map(),images=new Map();
+  const keys=new Map(),images=new Map(),aliases=new Map(),parents=new Map();
   const intern=(map,key)=>{if(!map.has(key))map.set(key,map.size+1);return map.get(key)};
   const imageIds=items=>(items||[]).map(data=>intern(images,data));
-  const text=s=>s.normalize('NFC').trim().replace(/\s+/g,' ')
-   .replace(/[（），？：；]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248))
-   .replace(/([\u3400-\u9fff]) +(?=[\u3400-\u9fff])/g,'$1').replace(/ *([,、?:;()]) */g,'$1');
-  return q=>{
-   let stem=text(q.content).replace(/[。?]$/,'').trim(),key=text(q.correct_answer),options=[],rule='';
+  // Fold layout, preserving signs, exponents, case and separate numbers.
+  const text=s=>s.normalize('NFC').trim().replace(/[！-～]/g,c=>String.fromCharCode(c.charCodeAt(0)-65248))
+   .replace(/\s+/g,' ').replace(/∶/g,':').replace(/△(?=[A-Za-z])/g,'Δ')
+   .replace(/([A-Za-z])([₀-₉]+)/g,(_,c,n)=>c+n.normalize('NFKC'))
+   .replace(/ *([\u3400-\u9fff,、?:;()。]) */g,'$1')
+   .replace(/(\d) +(?=[A-Za-zμΩ℃%])/g,'$1').replace(/G-M(?=计数管)/g,'GM');
+  // Ignore punctuation between Chinese words in prompts only.
+  const prompt=s=>text(s).replace(/([\u3400-\u9fff])[,、](?=[\u3400-\u9fff])/g,'$1');
+  function resolve(id){
+   let root=id;
+   while(parents.has(root))root=parents.get(root);
+   if(id!==root)parents.set(id,root);
+   return root
+  }
+  function group(q){
+   let stem=prompt(q.content).replace(/[。?]$/,'').trim(),key=text(q.correct_answer),options=[],rule='';
    if(q.qtype==='填空题'){
     rule=blankRuleKey(q)||'';
-    stem=stem.replace(/[_＿]{2,}|\([_＿]*\)/g,'____').replace(/ *____ */g,'____');
+    stem=stem.replace(/_{2,}|\(_*\)/g,'____').replace(/ *____ */g,'____').replace(/:(?=____)/g,'');
     key=splitAnswers(q.correct_answer).map(a=>synonyms(a).map(text).sort());
     if(rule==='顺序不限'){
      key.sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
-     if(key.every((_,i)=>stem.includes('('+(i+1)+')____')))stem=stem.replace(/\(\d+\)(?=____)/g,'');
+     for(const labels of [key.map((_,i)=>i+1),key.map((_,i)=>String.fromCharCode(65+i))])
+      if(labels.every(v=>stem.includes('('+v+')____')))for(const v of labels)stem=stem.replace('('+v+')____','____');
      stem=stem.replace(/____(?:和|及|、|,)(?=____)/g,'____、')
     }
    }else if(q.options.length){
-    const letters=isSelfGradedChoice(q)?'':choiceKey(q.correct_answer,q.options,q.qtype);
-    if(isSelfGradedChoice(q))rule='self_grade';
+    stem=stem.replace(/(?:[。?,:_]|\(_*\))+$/,'').trim();
+    const self=isSelfGradedChoice(q),letters=self?'':choiceKey(q.correct_answer,q.options,q.qtype);
+    if(self)rule='self_grade';
     const valid=/^[A-O]+$/.test(letters)&&[...letters].every(c=>c.charCodeAt(0)-65<q.options.length);
-    options=q.options.map((v,i)=>{
+    const bodies=q.options.map((v,i)=>{
      const label=String.fromCharCode(65+i);
-     const raw=v.trim(),body=raw[0]===label?raw.replace(/^[A-O][.、．]\s*/,''):raw;
-     return JSON.stringify([text(body),imageIds(q.option_figures?.[i]),valid&&letters.includes(label)])
+     const raw=text(v);
+     return raw[0]===label?raw.replace(/^[A-O][.、]\s*/,''):raw
     });
+    options=bodies.map((body,i)=>JSON.stringify([body,imageIds(q.option_figures?.[i]),valid&&letters.includes(String.fromCharCode(65+i))]));
     if(valid){
      key='';
-     if(canShuffleChoices(q))options.sort()
+     // A chemical formula can resemble a reference to other options. Mask
+     // known notations only for this check, never for comparison or grading.
+     const mask=s=>s.replace(/NaI\(Tl\)|HPGe|GM(?=计数管)|CH4/g,'#');
+     if(canShuffleChoices(q)||canShuffleChoices({...q,content:mask(stem),options:bodies.map(mask),correct_answer:letters}))options.sort()
     }
    }else if(q.qtype==='简答题')stem=stem.replace(/^何谓/,'什么是');
-   return intern(keys,JSON.stringify([q.qtype,stem,imageIds(q.figures||(q.figure?[q.figure]:[])),options,key,rule]))
+   const figures=imageIds(q.figures||(q.figure?[q.figure]:[]));
+   const id=intern(keys,JSON.stringify([q.qtype,stem,figures,options,key,rule]));
+   // Explicit equivalences belong to one imported bank. Local changes to
+   // the exercise invalidate its label. Always retain the exact-match links.
+   if(q.practice_group&&!['content','options','correct_answer','points'].some(k=>q.localEdits?.[k]!==undefined)){
+    const alias=JSON.stringify([q.subject_id,q.practice_group,q.qtype,rule,q.blank_count,options.length,figures,
+     (q.option_figures||[]).map(imageIds).map(ids=>JSON.stringify(ids)).sort()]);
+    if(!aliases.has(alias))aliases.set(alias,id);
+    else{
+     const a=resolve(aliases.get(alias)),b=resolve(id);
+     if(a!==b)parents.set(Math.max(a,b),Math.min(a,b))
+    }
+   }
+   return id
   }
+  group.resolve=resolve;
+  return group
  }
  // Compare the material that affects grading. A sequence number alone is never identity.
  function matchKey(q){
@@ -549,10 +585,10 @@ const libraryStore=(()=>{
     else ambiguous++
    }
   }
-  // Chapter labels, choice notes and their page references can be added to a
+  // Chapter labels, practice groups, choice notes and references can be added to a
   // bank with repeated stems. Still require all other fields and order to match.
   if(updating&&ambiguous&&from.items.length===to.items.length){
-   const basis=({id,subject_id,localEdits,chapter,option_explanations,...q})=>{
+   const basis=({id,subject_id,localEdits,chapter,practice_group,option_explanations,...q})=>{
     if(q.lesson)q.lesson=lessonWithoutPages(q.lesson);
     return q
    };
@@ -655,13 +691,14 @@ const libraryStore=(()=>{
  function sameBank(s,qs){
   const material=JSON.stringify(qs);
   for(const bank of s.banks){
-   const old=s.questions.filter(q=>q.subject_id===bank.id).map(({id,subject_id,localEdits,chapter,option_explanations,...rest})=>
-    ({...rest,chapter,option_explanations}));
+   const old=s.questions.filter(q=>q.subject_id===bank.id).map(({id,subject_id,localEdits,chapter,practice_group,option_explanations,...rest})=>
+    ({...rest,chapter,practice_group,option_explanations}));
    if(old.length!==qs.length)continue;
    // Compare older editions without stripping the richer data from storage.
    old.forEach((q,i)=>{
     const incoming=qs[i];
     if(!incoming.chapter)delete q.chapter;
+    if(!incoming.practice_group)delete q.practice_group;
     if(q.option_explanations&&!incoming.option_explanations||q.lesson?.refs?.some(r=>r.pagination)&&!incoming.lesson?.refs?.some(r=>r.pagination)){
      if(!incoming.option_explanations)delete q.option_explanations;
      const refs=incoming.lesson?.refs;
@@ -680,10 +717,12 @@ const libraryStore=(()=>{
   // Preserve answers and draft layouts in old sessions if the input type
   // changed. The active id still owns the learner's stats, notes and stars.
   const oldById=new Map(from.items.map(q=>[q.id,q])),archived=new Map();
+  const hasGrouping=next.some(q=>q.practice_group);
   for(const q of next){
    const old=oldById.get(q.id);
    if(!q.chapter&&old?.chapter&&old.lesson?.course===q.lesson?.course)q.chapter=old.chapter;
    const sameChoices=old&&q.qtype===old.qtype&&samePrompt(q,old)&&equal(q.option_figures,old.option_figures);
+   if(!hasGrouping&&sameChoices&&old.practice_group)q.practice_group=old.practice_group;
    if(!q.option_explanations&&sameChoices&&old.option_explanations)q.option_explanations=old.option_explanations;
    if(old?.localEdits){
     need(sameChoices||!old.localEdits.option_explanations,'第 '+old.number+' 题的题干、答案或选项已有变化，无法直接沿用本机的逐项解析。请将新版另存为新题库，或先备份并恢复该题原文。');
@@ -1201,8 +1240,10 @@ const libraryStore=(()=>{
     }
     case 'overview':{
      const group=practiceGroups(),books=new Map(indexes.map(index=>[index.id,chapterIndex(index)]));
-     return active.map(effective).map(q=>({id:q.id,edited:!!q.localEdits,practiceGroup:group(q),bank:q.subject_id,number:q.number,type:q.qtype,scope:q.scope,tags:q.tags,
+     const rows=active.map(effective).map(q=>({id:q.id,edited:!!q.localEdits,practiceGroup:group(q),bank:q.subject_id,number:q.number,type:q.qtype,scope:q.scope,tags:q.tags,
      score:q.score,blank_count:q.blank_count,paper:q.paper,description:q.description,topic:q.lesson?.title||'',...chapterInfo(q,books),...stats(q)}))
+     for(const row of rows)row.practiceGroup=group.resolve(row.practiceGroup);
+     return rows
     }
     case 'sessions':{
      const x=find(s.sessions);

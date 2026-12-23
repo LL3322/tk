@@ -171,13 +171,15 @@ const studyHub=(()=>{
   fresh.sort((a,b)=>b.x.score-a.x.score||a.round-b.round||a.turn-b.turn||a.i-b.i);
   slots.forEach((i,k)=>queue[i]=fresh[k].x)
  }
- function schedule(rows){
-  const now=calendar(),ids=new Set(rows.map(q=>q.id)),latest=new Map(),todayIds=new Set();
+ function schedule(rows,grouped=false){
+  const key=grouped?practiceKey:q=>q.id;
+  const now=calendar(),ids=new Map(rows.map(q=>[q.id,key(q)])),latest=new Map(),todayIds=new Set();
   for(const r of learning.results){
    if(!ids.has(r.qid))continue;
    if(!r.historyOnly)latest.set(r.qid,r);
-   if(r.at>0&&calendar(r.at)===now)todayIds.add(r.qid)
+   if(r.at>0&&calendar(r.at)===now)todayIds.add(ids.get(r.qid))
   }
+  if(grouped)rows=uniquePractice(rows,true);
   const groups=groupBy(rows,'topic'),until=deadline();
   const current=profile.priority,urgent=until!==null&&until>=0&&until<=3;
   const queue=rows.map(q=>{
@@ -193,7 +195,7 @@ const studyHub=(()=>{
    const score=(wrong?85:due?69:fresh?54:10)+Math.min(5,q.wrong_count||0)*5+
     weakness*40+(due?Math.min(15,age||0):0)+(!urgent&&current==='new'&&fresh?55:0)+
     ((current==='review'||urgent)&&(wrong||due)?30:0)+(item(q.id).folder?4:0);
-   return {q,label,age,gap,due,wrong,fresh,today:todayIds.has(q.id),score,weakness,checks:r?.checks}
+   return {q,label,age,gap,due,wrong,fresh,today:todayIds.has(key(q)),score,weakness,checks:r?.checks}
   }).sort((a,b)=>b.score-a.score||a.q.number-b.q.number);
   diversify(queue);
   const eligible=queue.filter(x=>!x.today&&x.q.status!=='removed');
@@ -215,7 +217,7 @@ const studyHub=(()=>{
  const untilText=p=>p.until===null||p.until<0?'':p.until?'距目标日 '+p.until+' 天':'今天是目标日';
  const launchPlan=p=>p.batch.length?button('goPlan','开始今日练习 · '+p.batch.length+' 题','Play','primary'):button('insights','查看学习数据','ChartColumn','outline');
  function today(rows){
-  const p=schedule(rows),draft=window.examProfile?.hasDraft();
+  const p=schedule(rows,dedupOn()),draft=window.examProfile?.hasDraft();
   return `<section class="todayPlan card" aria-label="今日计划">
    <div class="planMain"><div class="dayDial" style="--progress:${Math.min(100,rate(p.done,p.goal))}%">${ic(p.done>=p.goal?'Check':'Target',23)}</div>
    <div class="planLead"><h2>今日计划 <span>${p.done} / ${p.goal} 题</span></h2>
@@ -234,13 +236,13 @@ const studyHub=(()=>{
   return s.join(' · ')
  }
  function planInfo(){
-  const p=schedule(bankItems());
+  const p=schedule(bankItems(),dedupOn());
   modal('今天为什么练这些题',`<p class="muted">${intent()} · 今日已练 ${p.done} 道不同的题，目标 ${p.goal} 题。${p.urgent?'临近目标日，增加了复习权重。':''}优先考虑反复出错的题、复习间隔、薄弱考点和收藏。优先级相同的新题会交替安排不同题型和范围。连续答对后，建议间隔 1、3、7、14、30 天复习。移出的错题不再自动推荐。</p>
    <p>${planText(p)}</p>${p.batch.map(x=>`<div class="planReason"><strong>${esc(scopeLabel(x.q.scope))} · 第 ${x.q.number} 题 · ${esc(qTypeLabel(x.q.type))}　${esc(topics(x.q)[0])}</strong><small>${describe(x)}</small></div>`).join('')}
    <div class="foot">${button('preferences','调整计划',null,'link')}${launchPlan(p)}</div>`)
  }
  function goPlan(){
-  const p=schedule(bankItems());
+  const p=schedule(bankItems(),dedupOn());
   if(!p.batch.length)return home();
   return launch(p.batch.map(x=>x.q),'今日计划')
  }
@@ -252,8 +254,9 @@ const studyHub=(()=>{
   const pool=total.filter(q=>missed.has(q.id)).map(q=>({...q,status:'wrong',correct:false}));
   const weak=[...groupBy(pool,'topic').values()].filter(x=>x.name!=='未标考点').sort((a,b)=>b.miss-a.miss)[0];
   if(!weak)return '';
-  const banks=new Set(pool.map(x=>x.bank)),other=total.filter(q=>banks.has(q.bank)&&!set.has(q.id)&&topics(q).includes(weak.name)&&q.status!=='removed');
-  const src=schedule(other).queue.slice(0,5).map(x=>x.q);
+  const grouped=dedupOn(),seen=grouped?new Set(total.filter(q=>set.has(q.id)).map(practiceKey)):null;
+  const banks=new Set(pool.map(x=>x.bank)),other=total.filter(q=>banks.has(q.bank)&&!set.has(q.id)&&!seen?.has(practiceKey(q))&&topics(q).includes(weak.name)&&q.status!=='removed');
+  const src=schedule(other,grouped).queue.slice(0,5).map(x=>x.q);
   eventMap.followTopic=()=>launch(src,'同类巩固');
   return `<div class="nextStep"><small>建议再练</small><strong>${esc(weak.name)}</strong><div>本次有 ${weak.miss} 道相关题未答对</div>${src.length?button('followTopic','换 '+src.length+' 道同类题','Target','outline small'):button('insights','查看掌握情况','ChartColumn','link small')}</div>`
  }
@@ -337,7 +340,7 @@ const studyHub=(()=>{
  function updateWrong(list){
   dueQuestions=list.filter(q=>byId.get(q.id)?.due);
   $('[data-do="wrongDue"]').disabled=!dueQuestions.length;
-  $('#dueCount').textContent='已到期 '+dueQuestions.length+' 题，连续答对 '+limitStreak()+' 次自动移出。'
+  $('#dueCount').textContent='已到期 '+dueQuestions.length+' 题'+(dedupOn()?'，去重后 '+practiceCount(dueQuestions)+' 题':'')+'，连续答对 '+limitStreak()+' 次自动移出。'
  }
  function wrongLabel(q){
   const x=byId.get(q.id);
@@ -376,7 +379,7 @@ const studyHub=(()=>{
    const done=g.qs.length-g.fresh;
    return `<div class="topicLine"><div><strong>${esc(g.name)}</strong><small>答对 ${g.ok} / 已练 ${done}　待巩固 ${g.review}　未练 ${g.fresh}</small></div>
     <div class="topicRate">${pctbar(g.ok,done)}<b>${done?rate(g.ok,done)+'%':'—'}</b></div>
-    ${button('topicGo:'+i,'练习 '+g.qs.length+' 题',null,'outline small')}</div>`
+    ${button('topicGo:'+i,'练习 '+practiceCount(g.qs)+' 题',null,'outline small')}</div>`
   }).join('')+(entries.length>maxShown?button('moreGroups','查看更多','ChevronDown','link full'):'')+(!entries.length?'<p class="muted">当前范围里没有匹配内容。</p>':'')
  }
  function updateDimension(v){
@@ -403,8 +406,9 @@ const studyHub=(()=>{
  }
  function topicGo(i){
   const g=grouped[i];
-  const sorted=schedule(g.qs).queue.map(x=>x.q),weak=sorted.filter(q=>q.status==='wrong'),fresh=sorted.filter(q=>q.status==='new');
-  modal(g.name,`<p class="muted">${g.qs.length} 道题，${weak.length} 道待巩固，${fresh.length} 道未练。</p><div class="topicActions">${button('focusAll','优先练薄弱题 · 共 '+g.qs.length+' 题','Target','primary full')}${weak.length?button('focusMiss','只练错题 · '+weak.length+' 题','RotateCcw','outline full'):''}${fresh.length?button('focusNew','只练新题 · '+fresh.length+' 题','Plus','outline full'):''}${button('focusRead','背诵本组','BookOpen','link full')}</div>`);
+  const on=dedupOn(),seen=on?practicedKeys(bankItems()):null;
+  const sorted=schedule(g.qs,on).queue.map(x=>x.q),weak=sorted.filter(q=>q.status==='wrong'),fresh=sorted.filter(q=>q.status==='new'&&!seen?.has(practiceKey(q)));
+  modal(g.name,`<p class="muted">${on?'去重后 ':''}${sorted.length} 道题，${weak.length} 道待巩固，${fresh.length} 道未练。</p><div class="topicActions">${button('focusAll','优先练薄弱题 · 共 '+sorted.length+' 题','Target','primary full')}${weak.length?button('focusMiss','只练错题 · '+weak.length+' 题','RotateCcw','outline full'):''}${fresh.length?button('focusNew','只练新题 · '+fresh.length+' 题','Plus','outline full'):''}${button('focusRead','背诵本组','BookOpen','link full')}</div>`);
   eventMap.focusAll=()=>launch(sorted,'专项练习');
   eventMap.focusMiss=()=>launch(weak,'错题巩固');
   eventMap.focusNew=()=>launch(fresh,'新题练习');
@@ -495,12 +499,13 @@ const studyHub=(()=>{
  }
  function related(id){
   const source=total.find(x=>x.id===+id);if(!source)return tell('题目已不在本机题库中。');
-  const candidates=total.filter(x=>x.bank===source.bank&&x.id!==source.id&&x.status!=='removed');
+  const on=dedupOn();
+  const candidates=total.filter(x=>x.bank===source.bank&&x.id!==source.id&&x.status!=='removed'&&(!on||practiceKey(x)!==practiceKey(source)));
   const common=tags(source);
   const exact=candidates.filter(x=>source.topic&&source.topic===x.topic||tags(x).some(t=>common.includes(t)));
   const similar=exact.length?exact:candidates.filter(x=>x.scope===source.scope&&x.type===source.type);
   if(!similar.length)return tell('这个范围暂时没有其他同类题。');
-  const rows=schedule(similar).queue.map(x=>x.q);
+  const rows=schedule(similar,on).queue.map(x=>x.q);
   modal('练同类题',`<p>${exact.length?'同知识点或相同讲解':'没有相同知识点，改看本范围的同题型'} · 共 ${rows.length} 题</p><p class="muted">优先练习错题和薄弱项。当前练习将暂停，可从练习记录继续。背题模式不保存进度。</p>
    <div class="foot">${button('close','留在本题')}${button('similarRun','开始练习 · '+Math.min(rows.length,10)+' 题','Play','primary')}</div>`);
   eventMap.similarRun=async()=>{
@@ -517,7 +522,7 @@ const studyHub=(()=>{
   save(next)
  }
  Object.assign(eventMap,{planInfo,goPlan,preferences,themes,setSkin,setTone,insights:()=>insights(),focus:()=>insights(true),dimension:updateDimension,moreGroups:()=>{maxShown+=60;drawGroups()},
-  trend:n=>{span=+n;drawGraph()},topicGo,wrongDue:()=>startQuiz(dueQuestions,'到期错题 · '+dueQuestions.length+' 题','错题'),
+  trend:n=>{span=+n;drawGraph()},topicGo,wrongDue:()=>startSelection(dueQuestions,'到期错题','错题'),
   notes:notebook,memo,favorite,related,practiceNotes:()=>launch(shownNotes,'笔记收藏'),noteMore:()=>{limitNotes+=25;drawNotes()},renameFolder});
  return {today,themeEntry,nextStep,insights,notebook,wrongIntro,wrongLabel,sortWrong,updateWrong,pageNote,savePage,
   pages:course=>Object.entries(profile.pages).filter(([key])=>key.startsWith(course+'.')).sort((a,b)=>b[1].at-a[1].at)}
