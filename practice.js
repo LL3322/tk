@@ -447,10 +447,11 @@ function selfGradeLabel(r){
  if(isSubjective(r.question))return r.isCorrect?'全部取消':'全部掌握';
  return r.isCorrect?'我答错了':'我答对了'
 }
-function selfGradeButton(r){
+function selfGradeButton(r,action='correct'){
  const label=selfGradeLabel(r);
  const key=quizKeys().accept;
- return button('correct',label,null,'small link','aria-keyshortcuts="'+esc(key.replace('Ctrl','Control'))+'" title="'+label+' ('+esc(keyTitle(key))+')"')
+ const title=label==='我答错了'?'标为错题':label;
+ return button(action,label,null,'small link','aria-keyshortcuts="'+esc(key.replace('Ctrl','Control'))+'" title="'+title+' ('+esc(keyTitle(key))+')"')
 }
 function subjectiveFeedback(q,r){
  const study=isStudy(),n=answerPoints(q).length;
@@ -637,7 +638,7 @@ async function next(){
  if(i>=0)return jump(i);
  return finish()
 }
-const actionKeys={enter:'提交或继续',show:'看答案',accept:'我答对了 / 我答错了',prev:'上一题',next:'下一题',flag:'标记待复习'};
+const actionKeys={enter:'提交或继续',show:'看答案',accept:'改判对错 / 切换全部掌握',prev:'上一题',next:'下一题',flag:'标记待复习'};
 const defaultKeys={enter:'Enter',show:'Ctrl+Enter',accept:"'",prev:'ArrowLeft',next:'ArrowRight',flag:'F'};
 for(let i=0;i<digitKeys.length;i++)defaultKeys['digit'+i]=digitKeys[i];
 const availableKeys=["'",'Enter','Ctrl+Enter','Shift+Enter','Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown',
@@ -674,7 +675,7 @@ function keySettings(){
  <p class="subtle">可按字母 A–O 选择选项。判断题与选项 A、B 共用快捷键，默认按 1、2。标记设为 F 时，遇到有 F 选项的题请用 Shift + F 标记。</p>
  <div class="keyFields">${Object.keys(actionKeys).map(field).join('')}</div>
  <details><summary>自定义前 10 个选项的按键</summary><div class="keyFields">${[...digitKeys].map((_,i)=>field('digit'+i)).join('')}</div></details>
- <p class="subtle">答案揭晓后，按同一个键切换“我答对了”和“我答错了”。主观题可切换“全部掌握”和“全部取消”。作答框内保留文字输入，Ctrl + Enter 可在框内使用。</p>
+ <p class="subtle">练习和模拟考试共用改判键。答案揭晓后，按一次切换“我答对了”和“我答错了”（标为错题）。主观题按一次全部掌握，再按一次全部取消。输入答案时可正常打字。</p>
  <div role="alert" class="keyError"></div><div class="foot"><button type="reset" class="btn link">恢复默认</button>
  <span class="grow"></span>${button('close','取消',null,'outline')}<button class="btn primary">保存</button></div></form>`);
  const form=$('#keySettings',pop);
@@ -706,6 +707,14 @@ function keyChord(e){
  const key=e.code==='Quote'||['‘','’','＇'].includes(e.key)?"'":e.key===' '?'Space':e.key.length===1?e.key.toUpperCase():e.key;
  return (e.ctrlKey?'Ctrl+':'')+(e.shiftKey?'Shift+':'')+key
 }
+// Only fire on a fresh press. A submitted, read-only answer can still have focus.
+function selfGradeKey(e,toggle){
+ if(e.defaultPrevented||keyChord(e)!==quizKeys().accept||$('dialog[open]'))return;
+ if(e.target.closest('input,textarea,select,[contenteditable]')&&!e.target.matches('#inputs .blank[readonly]'))return;
+ if(!e.ctrlKey&&['Enter',' '].includes(e.key)&&e.target.closest('button,a,summary'))return;
+ e.preventDefault();
+ if(!e.repeat)toggle()
+}
 function customAction(e,q){
  const keys=quizKeys(),chord=keyChord(e);
  if(keys.flag==='F'){
@@ -725,6 +734,14 @@ function keyboardChoice(e,q){
 function keyboard(e){
  if(e.altKey||e.metaKey||e.isComposing||!run)return;
  const q=rowNow().question,action=customAction(e,q);
+ if(action==='accept'){
+  const r=rowNow();
+  if(locked||isStudy()||!r.done&&!r.awaitingReview)return;
+  return selfGradeKey(e,()=>{
+   const action=r.awaitingReview?(e.target.closest('[data-do="decide:wrong"]')?'decide:wrong':'decide:correct'):'correct';
+   $('[data-do="'+action+'"]',main)?.click()
+  })
+ }
  if(e.target.closest('input,textarea,select,[contenteditable]')&&!e.ctrlKey){
   if(!locked&&!e.repeat&&e.key==='Enter'&&!e.shiftKey&&e.target.matches('input.blank')){
    e.preventDefault();
@@ -735,12 +752,6 @@ function keyboard(e){
   return
  }
  if(!e.ctrlKey&&['Enter',' '].includes(e.key)&&e.target.closest('button,a,summary'))return;
- if(action==='accept'){
-  if(!(rowNow().done||rowNow().awaitingReview)||isStudy())return;
-  e.preventDefault();
-  if(!locked&&!e.repeat)$(rowNow().awaitingReview?'[data-do="decide:correct"]':'[data-do="correct"]',main)?.click();
-  return
- }
  if(action==='show'){
   e.preventDefault();
   if(locked||e.repeat||rowNow().done||rowNow().awaitingReview||isStudy())return;

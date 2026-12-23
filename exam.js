@@ -318,13 +318,11 @@
  document.addEventListener('keydown',e=>{
   if(screen!=='exam'||!current||e.isComposing||e.altKey||e.metaKey||$('dialog[open]'))return;
   if(e.target.closest('input,textarea,select,[contenteditable]'))return;
-  if($('#exVerdict')){
-   if(keyChord(e)===quizKeys().accept){
-    e.preventDefault();
-    if(!e.repeat)judgeChoice(current.rows[current.at].checks[0]!==true)
-   }
-   return
-  }
+  if($('#exPoints'))return selfGradeKey(e,()=>check());
+  if($('#exVerdict'))return selfGradeKey(e,()=>{
+   const value=current.rows[current.at].checks[0];
+   judgeChoice(value===undefined?!e.target.closest('[data-do="exJudge:no"]'):!value)
+  });
   if(!$('#exInputs')||e.repeat)return;
   const q=qs[current.at],action=customAction(e,q);
   if(action==='enter'&&e.target.closest('button,a,summary'))return;
@@ -390,6 +388,11 @@
  function credit(r){
   return pendingChoice(r,current.at)?'待自评':score(r.got)+' / '+score(r.max)+' 分'
  }
+ function examPoints(q,r){
+  const toggle=selfGradeButton({question:q,isCorrect:r.right},'exToggleAll');
+  return `<div class="pointHeader"><span>按 ${esc(keyTitle(quizKeys().accept))} 切换全部要点</span>${toggle}</div>`+
+   pointChecklist({...q,score:r.max/100},r,'exPoint')
+ }
  function judgeChoice(right){
   if(busy||!current?.end||!$('#exVerdict'))return;
   const r=current.rows[current.at];
@@ -420,7 +423,7 @@
   <div class="stem">${showStem(q)}</div>${figure(q)}
   ${choice?'<div class="exOptions">'+reviewOptions(q,r.order)+'</div>':''}
   <div class="exYours"><b>我的答案</b><div>${richText(reviewAnswer(q,answer))}</div></div>
-  ${choice?'':'<div id="exPoints">'+pointChecklist({...q,score:r.max/100},r,'exPoint')+'</div>'}
+  ${choice?'':'<div id="exPoints">'+examPoints(q,r)+'</div>'}
   <div class="feedback">${analysisHTML(q,answer,false)}</div>
   ${choice?verdictButtons(r):''}
   <div class="quizfoot">${button('exGrade:'+(index-1),'上一题',null,'outline',index?'':'disabled')}<span class="grow"></span><b id="exCredit" aria-live="polite">${credit(r)}</b>
@@ -428,12 +431,15 @@
   </article></div>`)
  }
  function check(i){
-  if(busy||!current?.end)return;
+  if(busy||!current?.end||!$('#exPoints'))return;
   const r=current.rows[current.at],q=qs[current.at];
-  r.checks[i]=!r.checks[i];grade();save();
-  $('#exPoints').innerHTML=pointChecklist({...q,score:r.max/100},r,'exPoint');
-  $('#exCredit').textContent=score(r.got)+' / '+score(r.max)+' 分';
-  $('[data-do="exPoint:'+i+'"]')?.focus({preventScroll:true})
+  if(i===undefined)r.checks.fill(!r.checks.every(Boolean));
+  else r.checks[i]=!r.checks[i];
+  grade();save();
+  $('#exPoints').innerHTML=examPoints(q,r);
+  $('#exCredit').textContent=credit(r);
+  const action=i===undefined?'exToggleAll':'exPoint:'+i;
+  $('[data-do="'+action+'"]')?.focus({preventScroll:true})
  }
 
  async function commit(){
@@ -575,7 +581,7 @@
   exams:()=>screen==='home'&&read().draft?openPaper():configure(),exTemplate:v=>configure(v==='1'),exStart:start,exResume:()=>openPaper(),exDiscard:discard,
   exSheet:()=>{if(editable()){modal('模拟考试',answerSheet());scrollSheet(pop)}},
   exLeave:leave,exJump:i=>move(+i),exFlag:flag,exSelect:select,exSave:save,exFinish:finish,
-  exPoint:i=>check(+i),exJudge:v=>judgeChoice(v==='yes'),exGrade:i=>{current.at=markingRows()[+i];save();mark()},
+  exPoint:i=>check(+i),exToggleAll:()=>check(),exJudge:v=>judgeChoice(v==='yes'),exGrade:i=>{current.at=markingRows()[+i];save();mark()},
   exSaveMark:()=>{if(save())location.assign('./')},exCommit:commit,exHistory:records,exResult:openPaper,
   exReview:key=>{review=current.rows.map((r,i)=>filters[key](r)?i:-1).filter(i=>i>=0);inspect(0)},
   exLook:i=>inspect(+i),exReport:report
