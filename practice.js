@@ -7,7 +7,7 @@ const isStudy=()=>run.mode==='背题';
 const isText=q=>!!q.blank_count||q.qtype.includes('填空')||isSubjective(q);
 const digitKeys='1234567890';
 function digitOptions(q){
- if(isText(q)||!/单选|多选|选择/.test(q.qtype))return [];
+ if(isText(q)||!/单选|多选|选择|判断/.test(q.qtype))return [];
  // Keep the original option positions, including image-only choices.
  return (q.options||[]).slice(0,digitKeys.length).map((_,i)=>hasChoice(q,i)?String.fromCharCode(65+i):'')
 }
@@ -15,6 +15,9 @@ function choiceShortcutHint(q){
  const letters=digitOptions(q);
  if(!letters.length)return '字母键选择选项';
  const keys=quizKeys();
+ if(q.qtype==='判断题'&&q.options.length===2&&choiceText(q.options[0],0)==='正确'&&choiceText(q.options[1],1)==='错误'){
+  return `${keyTitle(keys.digit0)} 选正确，${keyTitle(keys.digit1)} 选错误，也可按 A、B`
+ }
  if(letters.some((_,i)=>keys['digit'+i]!==digitKeys[i]))return letters.map((letter,i)=>letter?keyTitle(keys['digit'+i])+' 选 '+letter:'').filter(Boolean).join('，')+'，也可按字母键';
  const digits=letters.slice(0,9);
  const range=digits.every(Boolean)?`1–${digits.length} 选 A–${digits.at(-1)}`:
@@ -645,7 +648,7 @@ function keySettings(){
   return `<label><span>${keyLabel(name)}</span><select name="${name}">${values.map(v=>'<option value="'+v+'"'+(keys[name]===v?' selected':'')+'>'+keyTitle(v)+'</option>').join('')}</select></label>`
  };
  modal('练习快捷键',`<form id="keySettings">
- <p class="subtle">可按字母 A–O 选择选项。标记设为 F 时，遇到有 F 选项的题请用 Shift + F 标记。</p>
+ <p class="subtle">可按字母 A–O 选择选项。判断题与选项 A、B 共用快捷键，默认按 1、2。标记设为 F 时，遇到有 F 选项的题请用 Shift + F 标记。</p>
  <div class="keyFields">${Object.keys(actionKeys).map(field).join('')}</div>
  <details><summary>自定义前 10 个选项的按键</summary><div class="keyFields">${[...digitKeys].map((_,i)=>field('digit'+i)).join('')}</div></details>
  <p class="subtle">答案揭晓后，“我答对了”也可用于主观题的“全部掌握”。再次按键不会取消。作答框内保留文字输入，Ctrl + Enter 可在框内使用。</p>
