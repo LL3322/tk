@@ -439,9 +439,12 @@ function pointChecklist(q,r,prefix='point'){
  return `<div class="pointChecklist"><strong aria-live="polite">${heading}</strong>${prefix&&visible?'<small>勾选自己答出的要点，每条等分。</small>':''}
  ${list}${visible===n&&weak.length?'<small class="pointWeak">待巩固　第 '+weak.join('、')+' 点</small>':''}</div>`
 }
-function selfGradeButton(r,subjective=false){
- const label=subjective?'全部掌握':'我答对了';
- if(r.isCorrect)return button('correct',subjective?'全部取消':'标为错题',null,'small link');
+function selfGradeLabel(r){
+ if(isSubjective(r.question))return r.isCorrect?'全部取消':'全部掌握';
+ return r.isCorrect?'我答错了':'我答对了'
+}
+function selfGradeButton(r){
+ const label=selfGradeLabel(r);
  const key=quizKeys().accept;
  return button('correct',label,null,'small link','aria-keyshortcuts="'+esc(key.replace('Ctrl','Control'))+'" title="'+label+' ('+esc(keyTitle(key))+')"')
 }
@@ -452,7 +455,7 @@ function subjectiveFeedback(q,r){
  const reveal=pending?button('revealPoint',r.revealedCount?'揭晓下一要点':'揭晓第 1 点',null,'small primary')+
   (n-r.revealedCount>1?button('revealPoint:all','全部揭晓',null,'small outline'):''):'';
  const reset=study&&r.revealedCount?button('revealPoint:reset','重新背诵','RotateCcw','small link'):'';
- const mark=study?'':selfGradeButton(r,true);
+ const mark=study?'':selfGradeButton(r);
  const controls=`<div class="pointHeader"><span>${intro}</span>${mark}</div>${pointChecklist(q,r)}
  ${reveal||reset?'<div class="actions pointActions">'+reveal+reset+'</div>':''}`;
  if(pending)return controls;
@@ -472,7 +475,7 @@ function renderQuiz(keepPosition=false){
  const firstMiss=run.rows.findIndex(a=>!a.done);
  const keys=quizKeys(),enterKey=keyTitle(keys.enter);
  const inputHint=isText(q)?(q.blank_count?'Tab 切换输入框　 Enter 切换或提交':'Enter 换行'):choiceShortcutHint(q)+'　 '+enterKey+' 提交';
- const acceptHint=seen&&!isStudy()&&!r.isCorrect?'　 '+keyTitle(keys.accept)+(isSubjective(q)?' 全部掌握':' 我答对了'):'';
+ const acceptHint=seen&&!isStudy()?'　 '+keyTitle(keys.accept)+' '+selfGradeLabel(r):'';
  const flagKey=keyTitle(keys.flag==='F'&&hasChoice(q,5)?'Shift+F':keys.flag);
  const next=done===n&&seen&&!isStudy()?'查看结果':last?(firstMiss>=0?'回到未做题':'完成'):'下一题';
  main.innerHTML=`<div class="quizbar">${button('leave',isStudy()?'返回':'暂停练习','ArrowLeft','link muted')}<span class="runname">${esc(run.name)}</span><span class="grow"></span>${!isStudy()?'<button id="saveState" class="hint" data-do="save">'+(run.id?'进度已保存':'')+'</button>':''}${ic('Timer',17)} <span id="timer">${watch()}</span>${button('sheet','答题卡','ListChecks','outline small sheetToggle')}</div>
@@ -614,7 +617,7 @@ async function next(){
  if(i>=0)return jump(i);
  return finish()
 }
-const actionKeys={enter:'提交或继续',show:'看答案',accept:'我答对了',prev:'上一题',next:'下一题',flag:'标记待复习'};
+const actionKeys={enter:'提交或继续',show:'看答案',accept:'我答对了 / 我答错了',prev:'上一题',next:'下一题',flag:'标记待复习'};
 const defaultKeys={enter:'Enter',show:'Ctrl+Enter',accept:"'",prev:'ArrowLeft',next:'ArrowRight',flag:'F'};
 for(let i=0;i<digitKeys.length;i++)defaultKeys['digit'+i]=digitKeys[i];
 const availableKeys=["'",'Enter','Ctrl+Enter','Shift+Enter','Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown',
@@ -651,7 +654,7 @@ function keySettings(){
  <p class="subtle">可按字母 A–O 选择选项。判断题与选项 A、B 共用快捷键，默认按 1、2。标记设为 F 时，遇到有 F 选项的题请用 Shift + F 标记。</p>
  <div class="keyFields">${Object.keys(actionKeys).map(field).join('')}</div>
  <details><summary>自定义前 10 个选项的按键</summary><div class="keyFields">${[...digitKeys].map((_,i)=>field('digit'+i)).join('')}</div></details>
- <p class="subtle">答案揭晓后，“我答对了”也可用于主观题的“全部掌握”。再次按键不会取消。作答框内保留文字输入，Ctrl + Enter 可在框内使用。</p>
+ <p class="subtle">答案揭晓后，按同一个键切换“我答对了”和“我答错了”。主观题可切换“全部掌握”和“全部取消”。作答框内保留文字输入，Ctrl + Enter 可在框内使用。</p>
  <div role="alert" class="keyError"></div><div class="foot"><button type="reset" class="btn link">恢复默认</button>
  <span class="grow"></span>${button('close','取消',null,'outline')}<button class="btn primary">保存</button></div></form>`);
  const form=$('#keySettings',pop);
@@ -713,7 +716,7 @@ function keyboard(e){
  }
  if(!e.ctrlKey&&['Enter',' '].includes(e.key)&&e.target.closest('button,a,summary'))return;
  if(action==='accept'){
-  if(!rowNow().done||rowNow().isCorrect||isStudy())return;
+  if(!rowNow().done||isStudy())return;
   e.preventDefault();
   if(!locked&&!e.repeat)$('[data-do="correct"]',main)?.click();
   return
