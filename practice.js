@@ -681,7 +681,8 @@ function keySettings(){
  <p class="subtle">可按字母 A–O 选择选项。判断题与选项 A、B 共用快捷键，默认按 1、2。标记设为 F 时，遇到有 F 选项的题请用 Shift + F 标记。</p>
  <div class="keyFields">${Object.keys(actionKeys).map(field).join('')}</div>
  <details><summary>自定义前 10 个选项的按键</summary><div class="keyFields">${[...digitKeys].map((_,i)=>field('digit'+i)).join('')}</div></details>
- <p class="subtle">练习和模拟考试共用改判键。答案揭晓后，按一次切换“我答对了”和“我答错了”（标为错题）。主观题按一次全部掌握，再按一次全部取消。输入答案时可正常打字。</p>
+ <p class="subtle">练习和模拟考试都可以用方向键跳过未答题。答题框里已有文字时，方向键用于移动光标。</p>
+ <p class="subtle">练习和模拟考试共用改判键。答案揭晓后，按一次切换“我答对了”和“我答错了”（标为错题）。主观题按一次全部掌握，再按一次全部取消。</p>
  <div role="alert" class="keyError"></div><div class="foot"><button type="reset" class="btn link">恢复默认</button>
  <span class="grow"></span>${button('close','取消',null,'outline')}<button class="btn primary">保存</button></div></form>`);
  const form=$('#keySettings',pop);
@@ -737,6 +738,15 @@ function keyboardChoice(e,q){
  if(!e.ctrlKey&&/^[A-O]$/i.test(e.key)&&hasChoice(q,e.key.toUpperCase().charCodeAt(0)-65))return e.key.toUpperCase();
  return ''
 }
+function fieldHandlesKey(e,action){
+ const field=e.target.closest('input,textarea,select,[contenteditable]');
+ if(!field)return false;
+ // An empty auto-focused answer has no caret movement to preserve.
+ if((action==='prev'||action==='next')&&e.key.startsWith('Arrow')&&field.matches('#inputs .blank,#exInputs .blank')){
+  return !field.readOnly&&field.value!==''
+ }
+ return true
+}
 function keyboard(e){
  if(e.altKey||e.metaKey||e.isComposing||!run)return;
  const q=rowNow().question,action=customAction(e,q);
@@ -749,7 +759,7 @@ function keyboard(e){
    $('[data-do="'+action+'"]',main)?.click()
   })
  }
- if(e.target.closest('input,textarea,select,[contenteditable]')&&!e.ctrlKey){
+ if(!e.ctrlKey&&fieldHandlesKey(e,action)){
   if(!locked&&!e.repeat&&e.key==='Enter'&&!e.shiftKey&&e.target.matches('input.blank')){
    e.preventDefault();
    if(rowNow().done)return eventMap.next().catch(x=>tell(x.message));

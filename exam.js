@@ -317,7 +317,6 @@
  document.addEventListener('visibilitychange',()=>{if($('#exInputs'))tick()});
  document.addEventListener('keydown',e=>{
   if(screen!=='exam'||!current||e.isComposing||e.altKey||e.metaKey||$('dialog[open]'))return;
-  if(e.target.closest('input,textarea,select,[contenteditable]'))return;
   if($('#exPoints'))return selfGradeKey(e,()=>check());
   if($('#exVerdict'))return selfGradeKey(e,()=>{
    const value=current.rows[current.at].checks[0];
@@ -325,6 +324,7 @@
   });
   if(!$('#exInputs')||e.repeat)return;
   const q=qs[current.at],action=customAction(e,q);
+  if(fieldHandlesKey(e,action))return;
   if(action==='enter'&&e.target.closest('button,a,summary'))return;
   if(['next','prev','enter'].includes(action)){e.preventDefault();move(current.at+(action==='prev'?-1:1))}
   else if(action==='flag'){e.preventDefault();flag()}
